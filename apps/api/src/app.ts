@@ -6,12 +6,24 @@ import { requireAuth } from "./middleware/requireAuth.js";
 
 import { shioriRoutes } from "./modules/shiori/routes.js";
 
+import { commentsRoutes } from "./modules/comments/routes.js";
+
+import rateLimit from "@fastify/rate-limit";
+
 export function buildApp() {
   const app = Fastify({
     logger: true,
   });
 
+  app.register(rateLimit, {
+    global: false,
+  });
+
   app.register(shioriRoutes, {
+    prefix: "/api",
+  });
+
+  app.register(commentsRoutes, {
     prefix: "/api",
   });
 

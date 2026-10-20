@@ -48,7 +48,16 @@ export default function AuthButton({
             variant="icon"
             aria-label={mobileLabel}
             title="계정 설정"
-            onClick={() => nav("/settings/account")}
+            onClick={() =>
+              nav("/settings/account", {
+                state: {
+                  returnTo:
+                    window.location.pathname +
+                    window.location.search +
+                    window.location.hash,
+                },
+              })
+            }
             className="sm:hidden"
           >
             {avatarUrl ? (
@@ -69,7 +78,16 @@ export default function AuthButton({
             nickname={nickname}
             avatarUrl={avatarUrl}
             title="계정 설정"
-            onClick={() => nav("/settings/account")}
+            onClick={() =>
+              nav("/settings/account", {
+                state: {
+                  returnTo:
+                    window.location.pathname +
+                    window.location.search +
+                    window.location.hash,
+                },
+              })
+            }
           />
         </div>
       </>

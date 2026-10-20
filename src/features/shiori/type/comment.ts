@@ -4,4 +4,8 @@ export type DbCommentRow = {
   user_id: string;
   body: string;
   created_at: string;
+  author?: {
+    nickname: string | null;
+    avatar_url: string | null;
+  } | null;
 };

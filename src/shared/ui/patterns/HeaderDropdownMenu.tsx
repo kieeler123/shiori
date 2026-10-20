@@ -36,6 +36,17 @@ export default function HeaderDropdownMenu({ open, onClose, menuRef }: Props) {
     onClose();
   };
 
+  const goAccountSettings = () => {
+    const returnTo =
+      window.location.pathname + window.location.search + window.location.hash;
+
+    nav("/settings/account", {
+      state: { returnTo },
+    });
+
+    onClose();
+  };
+
   return (
     <DropdownMenuPanel
       ref={menuRef as any}
@@ -51,7 +62,7 @@ export default function HeaderDropdownMenu({ open, onClose, menuRef }: Props) {
       <Button
         variant="ghost"
         role="menuitem"
-        onClick={() => go("/support")}
+        onClick={goAccountSettings}
         className="w-full justify-start hover:bg-[var(--menu-item-hover-bg)] hover:text-[var(--menu-item-hover-fg)]"
       >
         📋 {t("support.nav.all")}
@@ -96,7 +107,7 @@ export default function HeaderDropdownMenu({ open, onClose, menuRef }: Props) {
       <Button
         variant="ghost"
         role="menuitem"
-        onClick={() => go("/settings/account")}
+        onClick={goAccountSettings}
         className="w-full justify-start hover:bg-[var(--menu-item-hover-bg)] hover:text-[var(--menu-item-hover-fg)]"
       >
         ⚙️ {t("header.nav.accountSettings")}

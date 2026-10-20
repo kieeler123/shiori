@@ -91,30 +91,25 @@ export default function LogsSection({
           sort,
           targetCount: limit,
         });
+
+        if (!alive) return;
+
         setItems(rows);
-
-        console.log("raw related rows", rows);
-
-        const visibleRows = rows.filter((it) => !shouldHideFromList(it));
-
-        console.log("visible related rows", visibleRows);
+      } catch (error) {
+        console.error("[LogsSection] 관련 게시글 조회 실패:", error);
 
         if (!alive) return;
-        setItems(visibleRows);
 
-        if (!alive) return;
-        setItems(rows.filter((it) => !shouldHideFromList(it)));
-      } catch (e) {
-        console.error(e);
-        if (!alive) return;
+        setItems([]);
         setErr("error");
       } finally {
-        if (!alive) return;
-        setLoading(false);
+        if (alive) {
+          setLoading(false);
+        }
       }
     }
 
-    run();
+    void run();
 
     return () => {
       alive = false;

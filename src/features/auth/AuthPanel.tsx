@@ -38,8 +38,6 @@ export default function AuthPanel({
     try {
       await logout();
       toast(t("common.auth.loggedOut"), "success");
-      // 로그아웃 후 현재 페이지 유지(선택)
-      nav(location.pathname + location.search, { replace: true });
     } catch (e: any) {
       toast(String(e?.message ?? e), "error");
     }

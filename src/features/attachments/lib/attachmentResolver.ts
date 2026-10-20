@@ -62,6 +62,13 @@ export async function createAttachmentSignedUrl(
 
   const bucket = attachment.bucket ?? DEFAULT_SUPABASE_BUCKET;
 
+  console.log("[AttachmentResolver] resolving:", {
+    name: attachment.name,
+    storageType: attachment.storageType,
+    bucket,
+    path: attachment.path,
+  });
+
   if (!attachment.path) {
     throw new Error(`첨부파일 경로가 없습니다: ${attachment.name}`);
   }

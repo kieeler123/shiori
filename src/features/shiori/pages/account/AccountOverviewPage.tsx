@@ -1,4 +1,4 @@
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useAccountProfileCtx } from "@/features/shiori/account/AccountProfileProvider";
 import { SurfaceCard } from "@/shared/ui/patterns/SurfaceCard";
 import { Button } from "@/shared/ui/primitives/Button";
@@ -27,13 +27,33 @@ function InfoRow({ label, value }: { label: string; value: string }) {
 }
 
 export default function AccountOverviewPage() {
+  const loc = useLocation();
   const nav = useNavigate();
+
   const { loading, profile, error, reload } = useAccountProfileCtx();
+
+  const returnTo =
+    typeof loc.state?.returnTo === "string" &&
+    loc.state.returnTo.startsWith("/") &&
+    !loc.state.returnTo.startsWith("//")
+      ? loc.state.returnTo
+      : "/logs";
 
   async function handleLogout() {
     if (!confirm("로그아웃 하시겠습니까?")) return;
-    await logout();
-    nav("/", { replace: true });
+
+    try {
+      // 로그아웃하기 전에 복귀할 페이지를 확정
+      const destination = returnTo;
+
+      await logout();
+
+      // React Router의 인증 가드 이동과 충돌하지 않도록
+      // 공개 페이지로 전체 이동
+      window.location.replace(destination);
+    } catch (error) {
+      console.error("로그아웃 실패:", error);
+    }
   }
 
   if (loading) {

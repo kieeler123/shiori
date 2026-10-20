@@ -7,11 +7,19 @@ import {
 export type LocalDirectoryPermission = "granted" | "denied" | "prompt";
 
 export async function selectAttachmentRootDirectory(): Promise<FileSystemDirectoryHandle> {
-  if (!("showDirectoryPicker" in window)) {
+  const picker = (
+    window as Window & {
+      showDirectoryPicker?: (options?: {
+        mode?: "read" | "readwrite";
+      }) => Promise<FileSystemDirectoryHandle>;
+    }
+  ).showDirectoryPicker;
+
+  if (typeof picker !== "function") {
     throw new Error("이 브라우저는 로컬 폴더 선택 기능을 지원하지 않습니다.");
   }
 
-  const handle = await window.showDirectoryPicker({
+  const handle = await picker.call(window, {
     mode: "readwrite",
   });
 
@@ -78,9 +86,6 @@ export async function getUsableAttachmentRootDirectory(): Promise<FileSystemDire
     return handle;
   } catch (error) {
     console.error("[localDirectory] queryPermission failed", error);
-
     throw error;
   }
-
-  return handle;
 }

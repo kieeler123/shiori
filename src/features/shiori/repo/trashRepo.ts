@@ -2,7 +2,7 @@ import { supabase } from "@/lib/supabaseClient";
 import { logError } from "@/shared/error/logError";
 import type { AttachmentItem, TrashListRow } from "../type";
 import { deleteAttachment } from "@/features/attachments/lib/deleteAttachment";
-import { apiDelete, apiGet, apiPostNoContent } from "@/lib/apiClient";
+import { apiDelete, apiGet, apiPost, apiPostNoContent } from "@/lib/apiClient";
 
 const LOGS_TABLE = "shiori_items";
 const LOGS_TRASH_VIEW = "shiori_trash_v";
@@ -12,6 +12,11 @@ type LogRowForDelete = {
   user_id: string;
   is_deleted: boolean;
   attachments?: AttachmentItem[] | null;
+};
+
+type PreparePermanentDeleteResult = {
+  status: "READY";
+  attachments: AttachmentItem[];
 };
 
 async function deleteAttachments(attachments: AttachmentItem[]): Promise<void> {
@@ -221,10 +226,115 @@ export async function dbLogsTrashRestore(id: string): Promise<void> {
 }
 
 /** ✅ (Logs) 완전 삭제 + 첨부파일 삭제 */
+
+/** (Logs) 완전 삭제 + 첨부파일 삭제 */
 export async function dbLogsTrashHardDelete(id: string): Promise<void> {
+  const useLocalApi =
+    import.meta.env.DEV && import.meta.env.VITE_USE_LOCAL_API === "true";
+
+  // ========================================
+  // 1. 로컬 개발 환경: Fastify에서 삭제 대상 조회
+  // ========================================
+
+  if (useLocalApi) {
+    let attachments: AttachmentItem[];
+
+    try {
+      const prepared = await apiPost<
+        PreparePermanentDeleteResult,
+        Record<string, never>
+      >(`/api/logs/${encodeURIComponent(id)}/permanent/prepare`, {});
+
+      if (prepared.status !== "READY") {
+        throw new Error("Permanent delete preparation failed");
+      }
+
+      attachments = prepared.attachments;
+    } catch (error) {
+      await logError({
+        category: "db",
+        action: "trash-hard-delete-prepare-log",
+        page:
+          typeof window !== "undefined" ? window.location.pathname : undefined,
+        error,
+        meta: {
+          id,
+          source: "fastify",
+        },
+      });
+
+      throw error;
+    }
+
+    // 첨부파일이 없는 글은 Fastify에서 영구 삭제
+    if (attachments.length === 0) {
+      await apiDelete(`/api/logs/${encodeURIComponent(id)}/permanent`);
+
+      return;
+    }
+
+    // 첨부파일이 있는 글은 기존 방식대로 파일부터 삭제
+    try {
+      await deleteAttachments(attachments);
+    } catch (error) {
+      await logError({
+        category: "storage",
+        action: "trash-hard-delete-log-attachments",
+        page:
+          typeof window !== "undefined" ? window.location.pathname : undefined,
+        error,
+        meta: {
+          id,
+          attachmentCount: attachments.length,
+          source: "fastify",
+        },
+      });
+
+      throw error;
+    }
+
+    // 기존 Supabase DB 삭제 방식 유지
+    const uid = await requireUserId();
+
+    const { data: deletedRows, error: deleteError } = await supabase
+      .from(LOGS_TABLE)
+      .delete()
+      .eq("id", id)
+      .eq("user_id", uid)
+      .eq("is_deleted", true)
+      .select("id");
+
+    if (deleteError) {
+      await logError({
+        category: "db",
+        action: "trash-hard-delete-log",
+        page:
+          typeof window !== "undefined" ? window.location.pathname : undefined,
+        error: deleteError,
+        meta: {
+          id,
+          userId: uid,
+          attachmentCount: attachments.length,
+          source: "supabase",
+        },
+      });
+
+      throw deleteError;
+    }
+
+    if (!deletedRows?.length) {
+      throw new Error("No rows deleted (조건 불일치 or RLS)");
+    }
+
+    return;
+  }
+
+  // ========================================
+  // 2. 운영 환경: 기존 Supabase 방식 유지
+  // ========================================
+
   const uid = await requireUserId();
 
-  // 1) 먼저 row 조회해서 attachments 확보
   const { data: row, error: getError } = await supabase
     .from(LOGS_TABLE)
     .select("id, user_id, is_deleted, attachments")
@@ -249,54 +359,15 @@ export async function dbLogsTrashHardDelete(id: string): Promise<void> {
   }
 
   if (!row) {
-    const err = new Error("Log not found for hard delete");
-
-    await logError({
-      category: "db",
-      action: "trash-hard-delete-log-not-found",
-      page:
-        typeof window !== "undefined" ? window.location.pathname : undefined,
-      error: err,
-      meta: {
-        id,
-        userId: uid,
-      },
-    });
-
-    throw err;
+    throw new Error("Log not found for hard delete");
   }
 
   if (!row.is_deleted) {
-    const err = new Error("Cannot hard delete a non-trashed log");
-
-    await logError({
-      category: "db",
-      action: "trash-hard-delete-non-trashed-log",
-      page:
-        typeof window !== "undefined" ? window.location.pathname : undefined,
-      error: err,
-      meta: {
-        id,
-        userId: uid,
-      },
-    });
-
-    throw err;
+    throw new Error("Cannot hard delete a non-trashed log");
   }
 
   const attachments = (row.attachments ?? []) as AttachmentItem[];
 
-  const useLocalApi =
-    import.meta.env.DEV && import.meta.env.VITE_USE_LOCAL_API === "true";
-
-  // 첨부파일 없는 글만 Fastify 완전 삭제 API 사용
-  if (useLocalApi && attachments.length === 0) {
-    await apiDelete(`/api/logs/${encodeURIComponent(id)}/permanent`);
-
-    return;
-  }
-
-  // 2) 첨부파일부터 삭제
   if (attachments.length > 0) {
     try {
       await deleteAttachments(attachments);
@@ -314,12 +385,10 @@ export async function dbLogsTrashHardDelete(id: string): Promise<void> {
         },
       });
 
-      // 첨부파일 삭제에 실패하면 DB row는 남긴다.
       throw error;
     }
   }
 
-  // 3) 첨부파일 삭제가 성공한 경우 DB row 삭제
   const { data: deletedRows, error: deleteError } = await supabase
     .from(LOGS_TABLE)
     .delete()
@@ -346,26 +415,37 @@ export async function dbLogsTrashHardDelete(id: string): Promise<void> {
   }
 
   if (!deletedRows?.length) {
-    const err = new Error("No rows deleted (조건 불일치 or RLS)");
-
-    await logError({
-      category: "db",
-      action: "trash-hard-delete-log-empty",
-      page:
-        typeof window !== "undefined" ? window.location.pathname : undefined,
-      error: err,
-      meta: {
-        id,
-        userId: uid,
-      },
-    });
-
-    throw err;
+    throw new Error("No rows deleted (조건 불일치 or RLS)");
   }
 }
 
-/** ✅ (Logs) 내 글 전체 soft delete */
+/** (Logs) 내 글 전체 soft delete */
 export async function dbLogsSoftDeleteAllMine(): Promise<void> {
+  const useLocalApi =
+    import.meta.env.DEV && import.meta.env.VITE_USE_LOCAL_API === "true";
+
+  // 로컬 개발 환경에서는 Fastify API 사용
+  if (useLocalApi) {
+    try {
+      await apiPostNoContent("/api/logs/trash-all");
+      return;
+    } catch (error) {
+      await logError({
+        category: "db",
+        action: "soft-delete-all-logs",
+        page:
+          typeof window !== "undefined" ? window.location.pathname : undefined,
+        error,
+        meta: {
+          source: "fastify",
+        },
+      });
+
+      throw error;
+    }
+  }
+
+  // 운영 환경에서는 기존 Supabase 직접 처리 유지
   const uid = await requireUserId();
 
   const { error } = await supabase
