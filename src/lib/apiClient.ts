@@ -1,5 +1,10 @@
 import { supabase } from "@/lib/supabaseClient";
 
+import { ApiError, createApiError } from "./apiError";
+
+// 기존 import 경로와의 호환성 유지
+export { ApiError } from "./apiError";
+
 const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:3001"
 ).replace(/\/$/, "");
@@ -23,21 +28,12 @@ export async function apiGet<T>(path: string): Promise<T> {
   });
 
   if (!response.ok) {
-    throw new ApiError(response.status, `API 요청 실패 (${response.status})`);
+    const responseBody = await response.json().catch(() => null);
+
+    throw createApiError(response.status, responseBody);
   }
 
   return (await response.json()) as T;
-}
-
-export class ApiError extends Error {
-  readonly status: number;
-
-  constructor(status: number, message: string) {
-    super(message);
-
-    this.name = "ApiError";
-    this.status = status;
-  }
 }
 
 export async function apiPost<TResponse, TBody>(
@@ -67,14 +63,12 @@ export async function apiPost<TResponse, TBody>(
   if (!response.ok) {
     const responseBody = await response.json().catch(() => null);
 
-    if (response.status === 409) {
+    // 기존 게시글 생성 중복 오류 처리 유지
+    if (response.status === 409 && path === "/api/logs") {
       throw new Error("DUPLICATE_LOG");
     }
 
-    throw new ApiError(
-      response.status,
-      responseBody?.message ?? `API 요청 실패 (${response.status})`,
-    );
+    throw createApiError(response.status, responseBody);
   }
 
   return (await response.json()) as TResponse;

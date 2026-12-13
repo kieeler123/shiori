@@ -1,0 +1,930 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shiori · 2026-10-07</title><style>*{box-sizing:border-box}body{margin:0;background:#0c1422;color:#e6edf6;font:16px/1.85 system-ui,sans-serif}header{padding:48px max(5vw,24px);background:linear-gradient(120deg,#192e49,#102030);border-bottom:1px solid #34465d}header h1{font-size:clamp(28px,5vw,48px);line-height:1.2;margin:12px 0}header p{color:#a9c4dc;margin:0}nav{position:sticky;top:0;z-index:2;background:#101b2c;padding:12px max(3vw,12px);border-bottom:1px solid #34465d;display:flex;flex-wrap:wrap;gap:10px;justify-content:center}button{font:inherit;font-size:14px;color:#d9e7f4;background:#20324b;border:1px solid #415773;border-radius:8px;padding:8px 13px;cursor:pointer}button[aria-pressed=true]{background:#a9d8ed;color:#102030;font-weight:700}main{max-width:1050px;margin:auto;padding:24px 16px 64px}article{padding:clamp(18px,4vw,44px);background:#142238;border:1px solid #34465d;border-radius:18px}h1,h2,h3{line-height:1.45}h2{color:#a9d8ed;border-bottom:1px solid #34465d;padding-bottom:12px}h3{color:#d0e6f5;margin-top:30px}pre{background:#09111e;padding:18px;border-radius:10px;overflow:auto;line-height:1.55}code{font-family:Consolas,monospace;color:#b5e3d4}details{border:1px solid #405773;border-radius:10px;padding:12px 16px;margin:12px 0}summary{cursor:pointer;color:#a9d8ed}table{border-collapse:collapse;width:100%;display:block;overflow:auto}td,th{padding:10px;border:1px solid #405773}hr{border:0;border-top:1px solid #34465d}li{margin:5px 0}[hidden]{display:none!important}footer{text-align:center;color:#9bb0c7;padding:20px}</style></head><body><header><p>SHIORI / DEVELOPER ARCHIVE / 2026.10.07</p><h1>Local-first Attachment Storage</h1><p>IndexedDB · File System Access · Crash Recovery · Fail-safe</p></header><nav><button data-language="ja">日本語</button><button data-language="en">English</button><button data-language="ko">한국어</button><button data-section="0"></button><button data-section="1"></button><button data-section="2"></button><button data-section="3"></button></nav><main><article data-lang="ja" data-tab="0" lang="ja" hidden><h2>総まとめ</h2><h1>Shiori Local-first Attachment Storage</h1>
+<h2>今日行った作業 --- リスト形式</h2>
+<ol>
+<li><strong>添付ファイル保存をLocal-firstへ変更</strong><ul>
+<li>新規添付ファイルはSupabase
+Storageではなくローカルディスクへ保存。</li>
+<li>Supabaseは認証・DB・メタデータ管理に継続利用。</li>
+<li>既存のSupabase添付ファイルとの互換性を維持。</li>
+</ul>
+</li>
+<li><strong>File System Access APIを導入</strong><ul>
+<li>ユーザーがローカル保存フォルダを選択できるようにした。</li>
+<li><code>FileSystemDirectoryHandle</code>をIndexedDBへ保存。</li>
+</ul>
+</li>
+<li><strong>相対パス方式へ統一</strong><ul>
+<li>DBには絶対パスを保存せず、<code>attachments/YYYY/MM/DD/&lt;UUID&gt;.&lt;extension&gt;</code>形式の相対パスを保存。</li>
+</ul>
+</li>
+<li><strong>Local / Supabase互換レイヤーを構築</strong><ul>
+<li><code>storageType: &quot;local&quot; | &quot;supabase&quot;</code>を導入。</li>
+<li>旧データは<code>storageType ?? &quot;supabase&quot;</code>で互換性を維持。</li>
+</ul>
+</li>
+<li><strong>共通Attachment Resolverを構築</strong><ul>
+<li>SupabaseファイルはSigned URL。</li>
+<li>LocalファイルはBlob URL。</li>
+<li>UIが保存先を直接判定しない構造に変更。</li>
+</ul>
+</li>
+<li><strong>Blob URLのライフサイクルを管理</strong><ul>
+<li><code>URL.createObjectURL()</code>でLocalファイルを表示。</li>
+<li>不要になったURLは<code>URL.revokeObjectURL()</code>で解放。</li>
+</ul>
+</li>
+<li><strong>ゴミ箱と物理削除を分離</strong><ul>
+<li>通常削除では添付ファイルを保持。</li>
+<li>ゴミ箱から完全削除した場合のみ実ファイルを削除。</li>
+</ul>
+</li>
+<li><strong>削除処理をidempotent化</strong><ul>
+<li><code>NotFoundError</code>は「すでに削除済み」として成功扱いにした。</li>
+</ul>
+</li>
+<li><strong>編集Transactionを実装</strong><ul>
+<li>編集中に新規作成した添付ファイルを追跡。</li>
+<li>保存成功時は使用中のファイルを保持。</li>
+<li>保存前に外した新規ファイルは削除。</li>
+<li>キャンセル時はその編集で作成したファイルだけをrollback。</li>
+</ul>
+</li>
+<li><strong>IndexedDBをVersion 2へ更新</strong><ul>
+<li><code>handles</code> storeを維持。</li>
+<li><code>pending-attachments</code> storeを追加。</li>
+</ul>
+</li>
+<li><strong>Persistent Pending Journalを構築</strong><ul>
+<li>Localファイル作成直後にPending Recordを保存。</li>
+<li>正常保存・キャンセル・削除成功後にPendingを解除。</li>
+</ul>
+</li>
+<li><strong>F5・強制終了対策</strong><ul>
+<li>Reactのメモリ状態だけに依存せず、IndexedDBで未確定ファイルを追跡。</li>
+</ul>
+</li>
+<li><strong>Crash Recoveryを実装</strong><ul>
+<li>Pending attachmentを<code>shiori_items.attachments</code>と照合。</li>
+<li>DB参照あり → ファイル保持、Pending解除。</li>
+<li>DB参照なし → Localファイル削除、Pending解除。</li>
+<li>DB確認失敗 → 削除せずPending維持。</li>
+</ul>
+</li>
+<li><strong>ゴミ箱データもRecovery対象の参照として扱う</strong><ul>
+<li><code>is_deleted = true</code>でも復元可能なため、正常なattachment参照として扱う。</li>
+</ul>
+</li>
+<li><strong>Grace Periodを追加</strong><ul>
+<li>作成直後のPendingファイルを誤削除しないよう、最近のRecordは一時的にRecovery対象外とした。</li>
+</ul>
+</li>
+<li><strong>Localフォルダ権限を検証</strong><ul>
+<li>Directory Handleが残っていても権限が<code>prompt</code>になる場合を確認。</li>
+<li><code>queryPermission()</code>と<code>requestPermission()</code>の役割を分離。</li>
+</ul>
+</li>
+<li><strong>RecoveryをFail-safe化</strong><ul>
+<li>DBエラー・権限不足・削除失敗時はファイルとPendingを安全側に残す。</li>
+</ul>
+</li>
+<li><strong>自動Recoveryの実行位置を設計</strong><ul>
+<li><code>App.tsx</code>で無条件実行せず、認証完了後の<code>RequireAuthOutlet</code>内でBackground
+Recoveryを実行。</li>
+</ul>
+</li>
+</ol>
+<h3>ポイント</h3>
+<p><strong>Local-firstの本質は保存場所の変更ではなく、作成・保存・キャンセル・ゴミ箱・完全削除・F5・強制終了・復旧まで含めた添付ファイルのライフサイクルを安全に管理することである。</strong></p>
+</article><article data-lang="ja" data-tab="1" lang="ja" hidden><h2>質問と回答</h2><h3>Q01. なぜLocal-firstへ変更したのか？</h3><details><summary>解答を見る</summary><p><strong>A.</strong> 添付ファイル増加によるSupabase
+Storage使用量を抑えながら、Supabaseの認証・DB機能は継続利用するためである。</p>
+</details><h3>Q02. ブラウザから任意のローカルパスへ直接保存できるのか？</h3><details><summary>解答を見る</summary><p><strong>A.</strong> できない。File System Access
+APIを利用し、ユーザーが明示的に選択して権限を与えたフォルダだけを操作する。</p>
+</details><h3>Q03. なぜDirectory HandleをIndexedDBへ保存するのか？</h3><details><summary>解答を見る</summary><p><strong>A.</strong>
+再読み込み後も選択したフォルダを復元するため。ただしHandleの保存とアクセス権限の維持は別問題である。</p>
+</details><h3>Q04. 古いSupabase添付ファイルはどう扱うのか？</h3><details><summary>解答を見る</summary><p><strong>A.</strong>
+そのまま互換性を維持する。<code>storageType</code>がない旧データは<code>attachment.storageType ?? &quot;supabase&quot;</code>として扱う。</p>
+</details><h3>Q05. Localファイルはどう表示するのか？</h3><details><summary>解答を見る</summary><p><strong>A.</strong> File System Access
+APIで<code>File</code>を読み、<code>URL.createObjectURL()</code>でBlob
+URLを作る。不要になったら<code>URL.revokeObjectURL()</code>で解放する。</p>
+</details><h3>Q06. ログを削除すると添付ファイルも削除されるのか？</h3><details><summary>解答を見る</summary><p><strong>A.</strong>
+通常削除では削除しない。ゴミ箱から復元できるよう保持し、完全削除時のみ実ファイルを削除する。</p>
+</details><h3>Q07. 編集をキャンセルした場合は？</h3><details><summary>解答を見る</summary><p><strong>A.</strong>
+その編集セッションで新しく作成したファイルだけを削除し、既存添付ファイルは保持する。</p>
+</details><h3>Q08. なぜPending Journalが必要なのか？</h3><details><summary>解答を見る</summary><p><strong>A.</strong>
+Reactのstateや<code>useRef</code>はF5やブラウザ終了で消えるため、IndexedDBにPersistent
+Journalを残して未処理ファイルを追跡する必要がある。</p>
+</details><h3>Q09. Pendingなら必ず孤立ファイルなのか？</h3><details><summary>解答を見る</summary><p><strong>A.</strong>
+いいえ。DB保存成功直後、Pending解除前にブラウザが終了する可能性がある。Pendingは削除対象ではなく「状態確認対象」である。</p>
+</details><h3>Q10. Recoveryはどう判定するのか？</h3><details><summary>解答を見る</summary><p><strong>A.</strong>
+<code>shiori_items.attachments</code>を確認し、DB参照があればファイルを保持し、参照がない場合のみ削除する。</p>
+</details><h3>Q11. DB確認に失敗した場合は？</h3><details><summary>解答を見る</summary><p><strong>A.</strong>
+ファイルを削除しない。「確認できない」と「参照がない」を同じ意味として扱わない。</p>
+</details><h3>Q12. なぜゴミ箱のログも参照確認に含めるのか？</h3><details><summary>解答を見る</summary><p><strong>A.</strong>
+ゴミ箱のログは復元可能であり、添付ファイルをまだ正常に所有しているため。</p>
+</details><h3>Q13. なぜ`NotFoundError`を成功扱いにするのか？</h3><details><summary>解答を見る</summary><p><strong>A.</strong>
+ファイルがすでに存在しないなら削除という最終状態は達成済みであり、処理をidempotentにできるため。</p>
+</details><h3>Q14. Grace Periodはなぜ必要なのか？</h3><details><summary>解答を見る</summary><p><strong>A.</strong>
+作成直後で編集中のPendingファイルをRecoveryが誤って削除することを防ぐため。</p>
+</details><h3>Q15. 自動Recoveryを`App.tsx`で直接実行しない理由は？</h3><details><summary>解答を見る</summary><p><strong>A.</strong>
+認証復元前にDB参照確認が走ることを避けるため。認証完了後の<code>RequireAuthOutlet</code>内でBackground処理として実行する。</p>
+</details><h3>Q16. Blob URLを解放する理由は？</h3><details><summary>解答を見る</summary><p>不要なブラウザリソースを解放するため。表示中のURLは維持する。</p>
+</details><h3>Q17. 既存storeを維持する理由は？</h3><details><summary>解答を見る</summary><p>Version 2でもhandlesを保持し、pending-attachmentsを追加する。</p>
+</details><h3>Q18. 編集Transactionとは？</h3><details><summary>解答を見る</summary><p>DBとファイル操作は単一の原子的処理ではないため、保存と補償的Rollbackを調整する。</p>
+</details><h3>Q19. Promise Dedupeとは？</h3><details><summary>解答を見る</summary><p>実行中のPromiseを共有する設計方針。別タブの排他制御ではない。</p>
+</details><h3>Q20. 相対パスを使う理由は？</h3><details><summary>解答を見る</summary><p>ドライブ依存を減らす。正しいRoot Directoryの確認も必要。</p>
+</details></article><article data-lang="ja" data-tab="2" lang="ja" hidden><h2>コーディングテスト</h2><p>学習用例。実行未検証。正しいユーザー・Root Directory・参照範囲を前提とし、DB確認失敗は例外とする。競合対策は別途必要。</p><h3>01. 旧データのstorageTypeを補完する関数を実装せよ。</h3><details><summary>解答を見る</summary><pre><code class="language-ts">type StorageType = &quot;local&quot; | &quot;supabase&quot;;
+type Attachment = { id: string; path: string; storageType?: StorageType };
+function getStorageType(attachment: Attachment): StorageType {
+  return attachment.storageType ?? &quot;supabase&quot;;
+}
+</code></pre>
+</details><h3>02. File変更・アンマウント時にBlob URLを解放するHookを実装せよ。</h3><details><summary>解答を見る</summary><pre><code class="language-ts">import { useEffect, useState } from &quot;react&quot;;
+function useBlobUrl(file: File | null) {
+  const [url, setUrl] = useState&lt;string | null&gt;(null);
+  useEffect(() =&gt; {
+    if (!file) { setUrl(null); return; }
+    const objectUrl = URL.createObjectURL(file);
+    setUrl(objectUrl);
+    return () =&gt; URL.revokeObjectURL(objectUrl);
+  }, [file]);
+  return url;
+}
+</code></pre>
+</details><h3>03. NotFoundErrorだけを成功扱いにする削除関数を実装せよ。</h3><details><summary>解答を見る</summary><pre><code class="language-ts">async function removeFile(directory: FileSystemDirectoryHandle, fileName: string): Promise&lt;void&gt; {
+  try { await directory.removeEntry(fileName); }
+  catch (error) {
+    if (error instanceof DOMException &amp;&amp; error.name === &quot;NotFoundError&quot;) return;
+    throw error;
+  }
+}
+</code></pre>
+</details><h3>04. Grace Period、DB参照確認、削除成功後のPending解除を実装せよ。</h3><details><summary>解答を見る</summary><pre><code class="language-ts">type PendingAttachment = { id: string; path: string; createdAt: number };
+type RecoveryDeps = {
+  isReferenced: (path: string) =&gt; Promise&lt;boolean&gt;;
+  deleteFile: (path: string) =&gt; Promise&lt;void&gt;;
+  clearPending: (id: string) =&gt; Promise&lt;void&gt;;
+};
+type RecoveryResult = &quot;deferred&quot; | &quot;preserved&quot; | &quot;deleted&quot; | &quot;retry&quot;;
+async function recoverAttachment(pending: PendingAttachment, deps: RecoveryDeps, gracePeriodMs: number, now = Date.now()): Promise&lt;RecoveryResult&gt; {
+  if (now - pending.createdAt &lt; gracePeriodMs) return &quot;deferred&quot;;
+  try {
+    const referenced = await deps.isReferenced(pending.path);
+    if (referenced) {
+      await deps.clearPending(pending.id);
+      return &quot;preserved&quot;;
+    }
+    await deps.deleteFile(pending.path);
+    await deps.clearPending(pending.id);
+    return &quot;deleted&quot;;
+  } catch { return &quot;retry&quot;; }
+}
+</code></pre>
+</details><h3>05. 実行中Promiseを共有し成功・失敗後に解除せよ。</h3><details><summary>解答を見る</summary><pre><code class="language-ts">function createRecoveryRunner(recover: () =&gt; Promise&lt;void&gt;) {
+  let running: Promise&lt;void&gt; | null = null;
+  return function run(): Promise&lt;void&gt; {
+    if (running) return running;
+    running = Promise.resolve().then(recover).finally(() =&gt; { running = null; });
+    return running;
+  };
+}
+</code></pre>
+</details></article><article data-lang="ja" data-tab="3" lang="ja" hidden><h2>開発日誌</h2><h1>Shioriの添付ファイルをLocal-firstへ移行した一日</h1>
+<p>今日はShioriの添付ファイル保存方式を、Supabase
+Storage中心の構造からLocal-first構造へ大きく見直した。目的は、添付ファイルが増え続けた場合のクラウドストレージ使用量を抑えながら、Supabaseの認証・DB・既存データとの互換性を維持することだった。</p>
+<p>ブラウザはユーザーのローカルディスクへ自由に書き込めないため、File
+System Access
+APIを利用し、ユーザー自身が保存先フォルダを選択する方式にした。選択した<code>FileSystemDirectoryHandle</code>はIndexedDBへ保存し、DBには絶対パスではなく<code>attachments/YYYY/MM/DD/...</code>形式の相対パスだけを保存するようにした。</p>
+<p>既存のSupabase
+Storage上の添付ファイルを一括移行するのではなく、LocalとSupabaseを同時に扱える互換レイヤーも構築した。新しい添付ファイルには<code>storageType: &quot;local&quot;</code>を設定し、<code>storageType</code>が存在しない旧データはSupabaseとして扱う。共通Resolverを通じて、SupabaseはSigned
+URL、LocalはBlob
+URLとしてUIへ提供することで、表示側が保存先を意識しない構造にした。</p>
+<p>次に重要だったのがファイルのライフサイクルである。通常のログ削除ではゴミ箱から復元できる必要があるため、添付ファイルを物理削除しない。実ファイルを削除するのはゴミ箱から完全削除した場合だけにした。また、編集時には新規作成した添付ファイルを追跡し、保存・キャンセル・添付解除によって正しいファイルだけが残るTransaction処理を構築した。</p>
+<p>さらに、F5やブラウザ強制終了ではReactのstateや<code>useRef</code>が失われる問題がある。そこでIndexedDBをVersion
+2へ更新し、<code>pending-attachments</code>
+storeを追加した。Localファイル作成直後にPending
+Recordを保存し、正常保存やキャンセル後に解除するPersistent Pending
+Journal方式を導入した。</p>
+<p>RecoveryではPending
+Recordを単純な削除対象とは考えない。DB保存は成功したものの、Pending解除直前にブラウザが終了した可能性があるためである。そこで<code>shiori_items.attachments</code>を確認し、DBから参照されているファイルは保持し、参照されていない場合だけLocalファイルを削除するようにした。DB確認に失敗した場合やLocal権限がない場合は、安全のため何も削除せず後で再試行する。</p>
+<p>ゴミ箱にあるログも正常な参照として扱った。Shioriではゴミ箱からログを復元できるため、<code>is_deleted = true</code>であっても添付ファイルを孤立ファイルと判断してはいけない。また、すでにファイルが削除されている場合の<code>NotFoundError</code>は成功として扱い、Recoveryを何度実行しても安全なidempotent処理にした。</p>
+<p>最後に、自動Recoveryはアプリ起動直後ではなく、認証状態が確定した後の<code>RequireAuthOutlet</code>内でBackground処理として実行する構造にした。これによりRecoveryが失敗しても画面表示を妨げず、認証済みユーザーに対してのみ安全にDB参照確認を行える。</p>
+<p>今日の作業で得た最大の成果は、単に添付ファイルをローカルへ保存できるようになったことではない。作成、保存、キャンセル、ゴミ箱、完全削除、F5、強制終了、復旧までを一つのライフサイクルとして設計できたことである。Local-firstとは保存場所の選択ではなく、ファイルが生まれてから最終的に削除されるまでを安全に管理するアーキテクチャだと整理できる。</p>
+<hr><h1>Shiori Local-first Attachment Storage</h1>
+<h2>今日行った作業 --- リスト形式</h2>
+<ol>
+<li><strong>添付ファイル保存をLocal-firstへ変更</strong><ul>
+<li>新規添付ファイルはSupabase
+Storageではなくローカルディスクへ保存。</li>
+<li>Supabaseは認証・DB・メタデータ管理に継続利用。</li>
+<li>既存のSupabase添付ファイルとの互換性を維持。</li>
+</ul>
+</li>
+<li><strong>File System Access APIを導入</strong><ul>
+<li>ユーザーがローカル保存フォルダを選択できるようにした。</li>
+<li><code>FileSystemDirectoryHandle</code>をIndexedDBへ保存。</li>
+</ul>
+</li>
+<li><strong>相対パス方式へ統一</strong><ul>
+<li>DBには絶対パスを保存せず、<code>attachments/YYYY/MM/DD/&lt;UUID&gt;.&lt;extension&gt;</code>形式の相対パスを保存。</li>
+</ul>
+</li>
+<li><strong>Local / Supabase互換レイヤーを構築</strong><ul>
+<li><code>storageType: &quot;local&quot; | &quot;supabase&quot;</code>を導入。</li>
+<li>旧データは<code>storageType ?? &quot;supabase&quot;</code>で互換性を維持。</li>
+</ul>
+</li>
+<li><strong>共通Attachment Resolverを構築</strong><ul>
+<li>SupabaseファイルはSigned URL。</li>
+<li>LocalファイルはBlob URL。</li>
+<li>UIが保存先を直接判定しない構造に変更。</li>
+</ul>
+</li>
+<li><strong>Blob URLのライフサイクルを管理</strong><ul>
+<li><code>URL.createObjectURL()</code>でLocalファイルを表示。</li>
+<li>不要になったURLは<code>URL.revokeObjectURL()</code>で解放。</li>
+</ul>
+</li>
+<li><strong>ゴミ箱と物理削除を分離</strong><ul>
+<li>通常削除では添付ファイルを保持。</li>
+<li>ゴミ箱から完全削除した場合のみ実ファイルを削除。</li>
+</ul>
+</li>
+<li><strong>削除処理をidempotent化</strong><ul>
+<li><code>NotFoundError</code>は「すでに削除済み」として成功扱いにした。</li>
+</ul>
+</li>
+<li><strong>編集Transactionを実装</strong><ul>
+<li>編集中に新規作成した添付ファイルを追跡。</li>
+<li>保存成功時は使用中のファイルを保持。</li>
+<li>保存前に外した新規ファイルは削除。</li>
+<li>キャンセル時はその編集で作成したファイルだけをrollback。</li>
+</ul>
+</li>
+<li><strong>IndexedDBをVersion 2へ更新</strong><ul>
+<li><code>handles</code> storeを維持。</li>
+<li><code>pending-attachments</code> storeを追加。</li>
+</ul>
+</li>
+<li><strong>Persistent Pending Journalを構築</strong><ul>
+<li>Localファイル作成直後にPending Recordを保存。</li>
+<li>正常保存・キャンセル・削除成功後にPendingを解除。</li>
+</ul>
+</li>
+<li><strong>F5・強制終了対策</strong><ul>
+<li>Reactのメモリ状態だけに依存せず、IndexedDBで未確定ファイルを追跡。</li>
+</ul>
+</li>
+<li><strong>Crash Recoveryを実装</strong><ul>
+<li>Pending attachmentを<code>shiori_items.attachments</code>と照合。</li>
+<li>DB参照あり → ファイル保持、Pending解除。</li>
+<li>DB参照なし → Localファイル削除、Pending解除。</li>
+<li>DB確認失敗 → 削除せずPending維持。</li>
+</ul>
+</li>
+<li><strong>ゴミ箱データもRecovery対象の参照として扱う</strong><ul>
+<li><code>is_deleted = true</code>でも復元可能なため、正常なattachment参照として扱う。</li>
+</ul>
+</li>
+<li><strong>Grace Periodを追加</strong><ul>
+<li>作成直後のPendingファイルを誤削除しないよう、最近のRecordは一時的にRecovery対象外とした。</li>
+</ul>
+</li>
+<li><strong>Localフォルダ権限を検証</strong><ul>
+<li>Directory Handleが残っていても権限が<code>prompt</code>になる場合を確認。</li>
+<li><code>queryPermission()</code>と<code>requestPermission()</code>の役割を分離。</li>
+</ul>
+</li>
+<li><strong>RecoveryをFail-safe化</strong><ul>
+<li>DBエラー・権限不足・削除失敗時はファイルとPendingを安全側に残す。</li>
+</ul>
+</li>
+<li><strong>自動Recoveryの実行位置を設計</strong><ul>
+<li><code>App.tsx</code>で無条件実行せず、認証完了後の<code>RequireAuthOutlet</code>内でBackground
+Recoveryを実行。</li>
+</ul>
+</li>
+</ol>
+<h3>ポイント</h3>
+<p><strong>Local-firstの本質は保存場所の変更ではなく、作成・保存・キャンセル・ゴミ箱・完全削除・F5・強制終了・復旧まで含めた添付ファイルのライフサイクルを安全に管理することである。</strong></p>
+</article><article data-lang="en" data-tab="0" lang="en" hidden><h2>Summary</h2><h1>Shiori Local-first Attachment Storage</h1>
+<h2>Work Completed Today --- List Format</h2>
+<ol>
+<li>Migrated new attachments from Supabase Storage to a <strong>Local-first
+architecture</strong>.</li>
+<li>Kept Supabase for authentication, database operations, metadata, and
+legacy cloud attachment compatibility.</li>
+<li>Added the <strong>File System Access API</strong> so users can explicitly select
+a local storage directory.</li>
+<li>Persisted the selected <code>FileSystemDirectoryHandle</code> in IndexedDB.</li>
+<li>Stored only relative paths such as
+<code>attachments/YYYY/MM/DD/&lt;UUID&gt;.&lt;extension&gt;</code>.</li>
+<li>Added <code>storageType: &quot;local&quot; | &quot;supabase&quot;</code> with backward
+compatibility through <code>storageType ?? &quot;supabase&quot;</code>.</li>
+<li>Built a common attachment resolver: Signed URLs for Supabase and
+Blob URLs for Local files.</li>
+<li>Added Blob URL lifecycle management with <code>URL.revokeObjectURL()</code>.</li>
+<li>Preserved attachment files when logs are moved to Trash.</li>
+<li>Physically deleted files only when logs are permanently deleted.</li>
+<li>Made deletion idempotent by treating <code>NotFoundError</code> as an
+already-completed deletion.</li>
+<li>Added editor transaction semantics for Save, Cancel, and attachment
+removal.</li>
+<li>Upgraded the IndexedDB database from version 1 to version 2.</li>
+<li>Added the <code>pending-attachments</code> object store.</li>
+<li>Implemented a persistent Pending Journal for newly created Local
+attachments.</li>
+<li>Cleared Pending Records after successful commits, rollbacks, or
+completed deletions.</li>
+<li>Added protection for refreshes and unexpected browser termination.</li>
+<li>Implemented Crash Recovery by comparing Pending Records with
+<code>shiori_items.attachments</code>.</li>
+<li>Preserved files that are still referenced by database rows,
+including logs in Trash.</li>
+<li>Deleted only confirmed unreferenced Local files.</li>
+<li>Kept files and Pending Records when database verification or
+filesystem access fails.</li>
+<li>Added a grace period to protect recently created Pending
+attachments.</li>
+<li>Investigated File System Access permission states such as <code>granted</code>
+and <code>prompt</code>.</li>
+<li>Designed automatic Recovery to run after authentication inside
+<code>RequireAuthOutlet</code>.</li>
+<li>Kept Recovery non-blocking so maintenance failures do not prevent
+the app from rendering.</li>
+</ol>
+<h3>Key Point</h3>
+<p><strong>The main achievement was not simply saving files locally. It was
+designing the complete attachment lifecycle: creation, commit, rollback,
+Trash, permanent deletion, refresh, crashes, and recovery.</strong></p>
+</article><article data-lang="en" data-tab="1" lang="en" hidden><h2>Q&A</h2><h3>Q01. Why move to Local-first storage?</h3><details><summary>Show answer</summary><p><strong>A.</strong> To reduce long-term Supabase Storage usage while continuing to
+use Supabase for authentication, database operations, and metadata.</p>
+</details><h3>Q02. Can the browser freely write to any local path?</h3><details><summary>Show answer</summary><p><strong>A.</strong> No. The File System Access API requires the user to explicitly
+select and authorize a directory.</p>
+</details><h3>Q03. Why persist the directory handle in IndexedDB?</h3><details><summary>Show answer</summary><p><strong>A.</strong> To remember the selected directory across reloads. The stored
+handle and the current permission state must still be treated
+separately.</p>
+</details><h3>Q04. What happens to existing Supabase attachments?</h3><details><summary>Show answer</summary><p><strong>A.</strong> They remain supported. Legacy attachments without <code>storageType</code>
+are interpreted using <code>attachment.storageType ?? &quot;supabase&quot;</code>.</p>
+</details><h3>Q05. How are Local files displayed?</h3><details><summary>Show answer</summary><p><strong>A.</strong> The app reads a <code>File</code>, creates a Blob URL using
+<code>URL.createObjectURL()</code>, and revokes it when no longer needed.</p>
+</details><h3>Q06. Are files deleted when a log moves to Trash?</h3><details><summary>Show answer</summary><p><strong>A.</strong> No. They are preserved for restoration. Physical deletion occurs
+only during permanent deletion.</p>
+</details><h3>Q07. What happens when editing is cancelled?</h3><details><summary>Show answer</summary><p><strong>A.</strong> Only files newly created during that editing session are rolled
+back. Existing attachments remain untouched.</p>
+</details><h3>Q08. Why is a Pending Journal necessary?</h3><details><summary>Show answer</summary><p><strong>A.</strong> React state and refs disappear after a refresh or browser crash.
+IndexedDB provides persistent transaction metadata.</p>
+</details><h3>Q09. Does a Pending Record always mean an orphan file?</h3><details><summary>Show answer</summary><p><strong>A.</strong> No. The database commit may have succeeded just before the
+browser terminated. Pending means &quot;needs verification,&quot; not &quot;delete this
+file.&quot;</p>
+</details><h3>Q10. How does Recovery decide what to delete?</h3><details><summary>Show answer</summary><p><strong>A.</strong> It checks <code>shiori_items.attachments</code>. Referenced files are
+preserved; only confirmed unreferenced files are deleted.</p>
+</details><h3>Q11. What if the database check fails?</h3><details><summary>Show answer</summary><p><strong>A.</strong> Nothing is deleted. &quot;Unable to verify&quot; must never be treated as
+&quot;not referenced.&quot;</p>
+</details><h3>Q12. Why are logs in Trash included in reference checks?</h3><details><summary>Show answer</summary><p><strong>A.</strong> Because they can be restored and therefore still legitimately own
+their attachments.</p>
+</details><h3>Q13. Why is `NotFoundError` treated as success?</h3><details><summary>Show answer</summary><p><strong>A.</strong> If the file is already gone, the desired deletion state has
+already been reached. This makes cleanup idempotent.</p>
+</details><h3>Q14. Why add a grace period?</h3><details><summary>Show answer</summary><p><strong>A.</strong> To prevent Recovery from deleting a newly created Pending file
+that may still be actively edited in another tab or session.</p>
+</details><h3>Q15. Why not run automatic Recovery directly from `App.tsx`?</h3><details><summary>Show answer</summary><p><strong>A.</strong> Recovery depends on authenticated database access. Running it
+after authentication inside <code>RequireAuthOutlet</code> is safer.</p>
+</details><h3>Q16. Why revoke Blob URLs?</h3><details><summary>Show answer</summary><p>Release unused browser resources without revoking URLs still in use.</p>
+</details><h3>Q17. Why preserve existing stores?</h3><details><summary>Show answer</summary><p>Keep handles while adding pending-attachments in version 2.</p>
+</details><h3>Q18. What is an editor transaction?</h3><details><summary>Show answer</summary><p>Coordinate commits and compensating rollback across non-atomic database and file operations.</p>
+</details><h3>Q19. What is Promise deduplication?</h3><details><summary>Show answer</summary><p>Share an in-flight Promise; a design direction, not cross-tab locking.</p>
+</details><h3>Q20. Why relative paths?</h3><details><summary>Show answer</summary><p>Reduce drive dependence; verify the correct root directory.</p>
+</details></article><article data-lang="en" data-tab="2" lang="en" hidden><h2>Coding test</h2><p>Learning examples, not execution-tested. Assume verified user, root and reference scope; verification failure must throw. Race protection requires additional measures.</p><h3>01. Implement legacy storage type fallback.</h3><details><summary>Show answer</summary><pre><code class="language-ts">type StorageType = &quot;local&quot; | &quot;supabase&quot;;
+type Attachment = { id: string; path: string; storageType?: StorageType };
+function getStorageType(attachment: Attachment): StorageType {
+  return attachment.storageType ?? &quot;supabase&quot;;
+}
+</code></pre>
+</details><h3>02. Create a hook that revokes Blob URLs on file change and unmount.</h3><details><summary>Show answer</summary><pre><code class="language-ts">import { useEffect, useState } from &quot;react&quot;;
+function useBlobUrl(file: File | null) {
+  const [url, setUrl] = useState&lt;string | null&gt;(null);
+  useEffect(() =&gt; {
+    if (!file) { setUrl(null); return; }
+    const objectUrl = URL.createObjectURL(file);
+    setUrl(objectUrl);
+    return () =&gt; URL.revokeObjectURL(objectUrl);
+  }, [file]);
+  return url;
+}
+</code></pre>
+</details><h3>03. Implement deletion that accepts only NotFoundError as success.</h3><details><summary>Show answer</summary><pre><code class="language-ts">async function removeFile(directory: FileSystemDirectoryHandle, fileName: string): Promise&lt;void&gt; {
+  try { await directory.removeEntry(fileName); }
+  catch (error) {
+    if (error instanceof DOMException &amp;&amp; error.name === &quot;NotFoundError&quot;) return;
+    throw error;
+  }
+}
+</code></pre>
+</details><h3>04. Implement grace period, reference verification and clearing Pending after cleanup.</h3><details><summary>Show answer</summary><pre><code class="language-ts">type PendingAttachment = { id: string; path: string; createdAt: number };
+type RecoveryDeps = {
+  isReferenced: (path: string) =&gt; Promise&lt;boolean&gt;;
+  deleteFile: (path: string) =&gt; Promise&lt;void&gt;;
+  clearPending: (id: string) =&gt; Promise&lt;void&gt;;
+};
+type RecoveryResult = &quot;deferred&quot; | &quot;preserved&quot; | &quot;deleted&quot; | &quot;retry&quot;;
+async function recoverAttachment(pending: PendingAttachment, deps: RecoveryDeps, gracePeriodMs: number, now = Date.now()): Promise&lt;RecoveryResult&gt; {
+  if (now - pending.createdAt &lt; gracePeriodMs) return &quot;deferred&quot;;
+  try {
+    const referenced = await deps.isReferenced(pending.path);
+    if (referenced) {
+      await deps.clearPending(pending.id);
+      return &quot;preserved&quot;;
+    }
+    await deps.deleteFile(pending.path);
+    await deps.clearPending(pending.id);
+    return &quot;deleted&quot;;
+  } catch { return &quot;retry&quot;; }
+}
+</code></pre>
+</details><h3>05. Share the running Promise and reset after success or failure.</h3><details><summary>Show answer</summary><pre><code class="language-ts">function createRecoveryRunner(recover: () =&gt; Promise&lt;void&gt;) {
+  let running: Promise&lt;void&gt; | null = null;
+  return function run(): Promise&lt;void&gt; {
+    if (running) return running;
+    running = Promise.resolve().then(recover).finally(() =&gt; { running = null; });
+    return running;
+  };
+}
+</code></pre>
+</details></article><article data-lang="en" data-tab="3" lang="en" hidden><h2>Development journal</h2><h1>Building a Local-first Attachment Architecture for Shiori</h1>
+<p>Today I redesigned Shiori's attachment storage architecture around a
+Local-first model. The goal was to reduce long-term dependence on
+Supabase Storage while continuing to use Supabase for authentication,
+database operations, metadata, and compatibility with existing cloud
+attachments.</p>
+<p>Because browsers cannot freely write to arbitrary filesystem paths, I
+used the File System Access API and required the user to explicitly
+select a storage directory. The resulting <code>FileSystemDirectoryHandle</code> is
+persisted in IndexedDB, while attachment metadata stores only relative
+paths such as <code>attachments/YYYY/MM/DD/...</code>.</p>
+<p>Backward compatibility was essential. Instead of migrating every
+existing Supabase attachment, I introduced a storage abstraction that
+supports both Local and Supabase attachments. New Local attachments use
+<code>storageType: &quot;local&quot;</code>, while legacy records without <code>storageType</code> are
+interpreted as Supabase attachments. A common resolver provides Signed
+URLs for Supabase files and Blob URLs for Local files, allowing the UI
+to remain independent of the physical storage location.</p>
+<p>The next challenge was the attachment lifecycle. Moving a log to Trash
+must not physically delete its attachments because the log may later be
+restored. Physical deletion therefore happens only during permanent
+deletion. During editing, newly created files are tracked so that Save,
+Cancel, and attachment removal leave the correct files on disk.</p>
+<p>Refreshes and browser crashes introduced another reliability problem.
+React state and refs exist only in memory, so a Local file could remain
+on disk after the editor state disappears. To solve this, I upgraded the
+IndexedDB schema to version 2 and added a <code>pending-attachments</code> object
+store. Newly created Local attachments are recorded in a persistent
+Pending Journal and removed from that journal after a successful commit
+or rollback.</p>
+<p>Recovery is intentionally conservative. A Pending Record does not
+automatically mean that a file is orphaned because the database commit
+may have succeeded immediately before the browser terminated. Recovery
+first checks <code>shiori_items.attachments</code>. Referenced files are preserved,
+while only confirmed unreferenced Local files are deleted. If database
+verification fails or local filesystem permission is unavailable, the
+file and Pending Record remain untouched for a later retry.</p>
+<p>Logs in Trash are also treated as valid references because they can be
+restored. In addition, <code>NotFoundError</code> is treated as a successful
+deletion state when a file has already disappeared, making cleanup
+idempotent and safe to retry. A grace period protects recently created
+Pending files from premature cleanup.</p>
+<p>Finally, automatic Recovery is designed to run only after
+authentication, inside <code>RequireAuthOutlet</code>, and as a non-blocking
+background maintenance task. Recovery failures therefore do not prevent
+the application from rendering.</p>
+<p>The most important result of today's work is not simply that Shiori can
+save files locally. The system now manages the complete attachment
+lifecycle---from creation and commit to rollback, Trash, permanent
+deletion, refresh, crash, and recovery. Local-first is therefore not
+just a storage location choice; it is an architecture for safely owning
+a file throughout its entire lifetime.</p>
+<hr><h1>Shiori Local-first Attachment Storage</h1>
+<h2>Work Completed Today --- List Format</h2>
+<ol>
+<li>Migrated new attachments from Supabase Storage to a <strong>Local-first
+architecture</strong>.</li>
+<li>Kept Supabase for authentication, database operations, metadata, and
+legacy cloud attachment compatibility.</li>
+<li>Added the <strong>File System Access API</strong> so users can explicitly select
+a local storage directory.</li>
+<li>Persisted the selected <code>FileSystemDirectoryHandle</code> in IndexedDB.</li>
+<li>Stored only relative paths such as
+<code>attachments/YYYY/MM/DD/&lt;UUID&gt;.&lt;extension&gt;</code>.</li>
+<li>Added <code>storageType: &quot;local&quot; | &quot;supabase&quot;</code> with backward
+compatibility through <code>storageType ?? &quot;supabase&quot;</code>.</li>
+<li>Built a common attachment resolver: Signed URLs for Supabase and
+Blob URLs for Local files.</li>
+<li>Added Blob URL lifecycle management with <code>URL.revokeObjectURL()</code>.</li>
+<li>Preserved attachment files when logs are moved to Trash.</li>
+<li>Physically deleted files only when logs are permanently deleted.</li>
+<li>Made deletion idempotent by treating <code>NotFoundError</code> as an
+already-completed deletion.</li>
+<li>Added editor transaction semantics for Save, Cancel, and attachment
+removal.</li>
+<li>Upgraded the IndexedDB database from version 1 to version 2.</li>
+<li>Added the <code>pending-attachments</code> object store.</li>
+<li>Implemented a persistent Pending Journal for newly created Local
+attachments.</li>
+<li>Cleared Pending Records after successful commits, rollbacks, or
+completed deletions.</li>
+<li>Added protection for refreshes and unexpected browser termination.</li>
+<li>Implemented Crash Recovery by comparing Pending Records with
+<code>shiori_items.attachments</code>.</li>
+<li>Preserved files that are still referenced by database rows,
+including logs in Trash.</li>
+<li>Deleted only confirmed unreferenced Local files.</li>
+<li>Kept files and Pending Records when database verification or
+filesystem access fails.</li>
+<li>Added a grace period to protect recently created Pending
+attachments.</li>
+<li>Investigated File System Access permission states such as <code>granted</code>
+and <code>prompt</code>.</li>
+<li>Designed automatic Recovery to run after authentication inside
+<code>RequireAuthOutlet</code>.</li>
+<li>Kept Recovery non-blocking so maintenance failures do not prevent
+the app from rendering.</li>
+</ol>
+<h3>Key Point</h3>
+<p><strong>The main achievement was not simply saving files locally. It was
+designing the complete attachment lifecycle: creation, commit, rollback,
+Trash, permanent deletion, refresh, crashes, and recovery.</strong></p>
+</article><article data-lang="ko" data-tab="0" lang="ko" hidden><h2>총정리</h2><h1>Shiori Local-first Attachment Storage</h1>
+<h2>오늘 한 작업 --- 리스트 형식</h2>
+<ol>
+<li><strong>신규 첨부파일을 Local-first 방식으로 전환</strong><ul>
+<li>신규 파일은 Supabase Storage 대신 로컬 디스크에 저장.</li>
+<li>Supabase는 인증, DB, 메타데이터 관리에 계속 사용.</li>
+<li>기존 Supabase 첨부파일은 그대로 호환.</li>
+</ul>
+</li>
+<li><strong>File System Access API 적용</strong><ul>
+<li>사용자가 직접 로컬 저장 폴더를 선택하도록 구현.</li>
+<li><code>FileSystemDirectoryHandle</code>을 IndexedDB에 저장.</li>
+</ul>
+</li>
+<li><strong>상대경로 기반 파일 관리</strong><ul>
+<li>DB에는 절대경로를 저장하지 않음.</li>
+<li><code>attachments/YYYY/MM/DD/&lt;UUID&gt;.&lt;extension&gt;</code> 형태의 상대경로만
+저장.</li>
+</ul>
+</li>
+<li><strong>Local / Supabase 호환 구조 구축</strong><ul>
+<li><code>storageType: &quot;local&quot; | &quot;supabase&quot;</code> 도입.</li>
+<li>기존 데이터는 <code>storageType ?? &quot;supabase&quot;</code>로 하위호환.</li>
+</ul>
+</li>
+<li><strong>공통 Attachment Resolver 구축</strong><ul>
+<li>Supabase → Signed URL.</li>
+<li>Local → Blob URL.</li>
+<li>UI가 저장소 종류를 직접 판단하지 않도록 분리.</li>
+</ul>
+</li>
+<li><strong>Blob URL 생명주기 관리</strong><ul>
+<li><code>URL.createObjectURL()</code>로 Local 파일 표시.</li>
+<li>사용 종료 후 <code>URL.revokeObjectURL()</code>로 해제.</li>
+</ul>
+</li>
+<li><strong>휴지통 정책 유지</strong><ul>
+<li>일반 로그 삭제 시 첨부파일 유지.</li>
+<li>휴지통 복원 시 기존 파일 그대로 사용.</li>
+<li>휴지통 영구삭제 시 실제 파일 삭제.</li>
+</ul>
+</li>
+<li><strong>Local 삭제의 멱등성 확보</strong><ul>
+<li><code>NotFoundError</code>는 이미 삭제된 상태로 보고 성공 처리.</li>
+</ul>
+</li>
+<li><strong>편집 Transaction 구현</strong><ul>
+<li>편집 중 새로 생성된 첨부파일 추적.</li>
+<li>저장 성공 시 사용 중인 파일 유지.</li>
+<li>저장 전에 제거한 신규 파일은 실제 삭제.</li>
+<li>취소 시 해당 편집에서 생성된 신규 파일만 rollback.</li>
+</ul>
+</li>
+<li><strong>IndexedDB v2 Migration</strong><ul>
+<li><code>shiori-local-storage</code> DB를 version 1 → 2로 변경.</li>
+<li>기존 <code>handles</code> store 유지.</li>
+<li><code>pending-attachments</code> store 추가.</li>
+</ul>
+</li>
+<li><strong>Persistent Pending Journal 구축</strong><ul>
+<li>Local 파일 생성 직후 Pending Record 기록.</li>
+<li>정상 저장, 취소, 삭제 성공 후 Pending 해제.</li>
+</ul>
+</li>
+<li><strong>F5/강제종료 대응</strong><ul>
+<li>메모리 상태만으로 해결하지 않고 IndexedDB에서 미완료
+attachment를 추적.</li>
+</ul>
+</li>
+<li><strong>Crash Recovery 구현</strong><ul>
+<li>Pending attachment를 <code>shiori_items.attachments</code>와 대조.</li>
+<li>DB 참조 있음 → 파일 유지 + Pending 해제.</li>
+<li>DB 참조 없음 → Local 파일 삭제 + Pending 해제.</li>
+<li>DB 조회 실패 → 삭제하지 않고 Pending 유지.</li>
+</ul>
+</li>
+<li><strong>휴지통 데이터도 정상 참조로 포함</strong><ul>
+<li><code>is_deleted = true</code>인 로그도 복원 가능하므로 attachment 참조로
+인정.</li>
+</ul>
+</li>
+<li><strong>Grace Period 도입</strong><ul>
+<li>최근 생성된 Pending 파일은 편집 중일 수 있으므로 즉시
+Recovery하지 않음.</li>
+</ul>
+</li>
+<li><strong>Local 권한 상태 점검</strong><ul>
+<li>Directory Handle이 있어도 권한이 <code>prompt</code>일 수 있음을 확인.</li>
+<li><code>queryPermission()</code>과 <code>requestPermission()</code> 역할을 분리.</li>
+</ul>
+</li>
+<li><strong>Recovery Fail-safe 설계</strong><ul>
+<li>DB 오류, 권한 부족, 삭제 실패 시 안전하게 파일과 Pending을 보존.</li>
+<li>이미 파일이 없는 경우는 cleanup 성공으로 처리.</li>
+</ul>
+</li>
+<li><strong>자동 Recovery 구조 설계</strong><ul>
+<li><code>App.tsx</code>에서 무조건 실행하지 않음.</li>
+<li>인증 완료 후 <code>RequireAuthOutlet</code> 안에서 background recovery
+실행.</li>
+</ul>
+</li>
+<li><strong>중복 실행 대응 방향 정리</strong><ul>
+<li>React <code>useRef</code>에만 의존하지 않고 service 레벨에서 실행 중
+Promise를 공유하는 dedupe 구조 설계.</li>
+</ul>
+</li>
+</ol>
+<h3>핵심</h3>
+<p><strong>오늘 작업의 핵심은 Supabase 파일을 단순히 로컬로 옮긴 것이 아니라,
+첨부파일 생성부터 저장·취소·휴지통·영구삭제·F5·강제종료·복구까지 하나의
+안전한 생명주기로 설계한 것이다.</strong></p>
+</article><article data-lang="ko" data-tab="1" lang="ko" hidden><h2>문제답변</h2><h3>Q01. 왜 Local-first로 변경했는가?</h3><details><summary>정답 및 해설 보기</summary><p><strong>A.</strong> 첨부파일 증가에 따른 Supabase Storage 사용량 부담을 줄이면서
+Supabase의 인증과 DB 기능은 그대로 활용하기 위해서다.</p>
+</details><h3>Q02. 브라우저에서 임의의 로컬 경로에 바로 저장할 수 있는가?</h3><details><summary>정답 및 해설 보기</summary><p><strong>A.</strong> 불가능하다. File System Access API를 통해 사용자가 직접 선택하고
+권한을 허용한 폴더만 접근할 수 있다.</p>
+</details><h3>Q03. 왜 `FileSystemDirectoryHandle`을 IndexedDB에 저장했는가?</h3><details><summary>정답 및 해설 보기</summary><p><strong>A.</strong> 새로고침 이후에도 선택한 폴더를 기억하기 위해서다. 다만 Handle의
+존재와 현재 접근 권한은 별도로 판단해야 한다.</p>
+</details><h3>Q04. 기존 Supabase 첨부파일은 어떻게 했는가?</h3><details><summary>정답 및 해설 보기</summary><p><strong>A.</strong> 그대로 유지했다. <code>storageType</code>이 없는 기존 데이터는
+<code>attachment.storageType ?? &quot;supabase&quot;</code>로 처리한다.</p>
+</details><h3>Q05. Local 파일은 어떻게 표시하는가?</h3><details><summary>정답 및 해설 보기</summary><p><strong>A.</strong> File System Access API로 <code>File</code>을 읽고 <code>URL.createObjectURL()</code>로
+Blob URL을 만든다. 사용이 끝나면 <code>URL.revokeObjectURL()</code>로 해제한다.</p>
+</details><h3>Q06. 로그를 삭제하면 첨부파일도 바로 삭제되는가?</h3><details><summary>정답 및 해설 보기</summary><p><strong>A.</strong> 아니다. 일반 삭제는 휴지통 이동이므로 파일을 유지하고, 휴지통에서
+영구삭제할 때만 실제 파일을 삭제한다.</p>
+</details><h3>Q07. 편집 중 첨부한 파일을 취소하면 어떻게 되는가?</h3><details><summary>정답 및 해설 보기</summary><p><strong>A.</strong> 해당 편집 세션에서 새로 만든 파일만 삭제한다. 기존 첨부파일은
+건드리지 않는다.</p>
+</details><h3>Q08. 왜 Pending Journal이 필요한가?</h3><details><summary>정답 및 해설 보기</summary><p><strong>A.</strong> React state와 <code>useRef</code>는 F5나 브라우저 강제종료 시 사라지기
+때문이다. IndexedDB에 Pending 상태를 영속화해야 다음 실행에서 복구할 수
+있다.</p>
+</details><h3>Q09. Pending이면 무조건 고아파일인가?</h3><details><summary>정답 및 해설 보기</summary><p><strong>A.</strong> 아니다. DB 저장 성공 후 Pending 제거 직전에 브라우저가 종료됐을
+수도 있다. Pending은 삭제 대상이 아니라 상태 확인 대상이다.</p>
+</details><h3>Q10. Recovery는 정상 파일과 고아파일을 어떻게 구분하는가?</h3><details><summary>정답 및 해설 보기</summary><p><strong>A.</strong> <code>shiori_items.attachments</code>를 확인한다. DB에서 참조 중이면
+유지하고, 참조가 없을 때만 Local 파일을 삭제한다.</p>
+</details><h3>Q11. DB 조회가 실패하면 어떻게 하는가?</h3><details><summary>정답 및 해설 보기</summary><p><strong>A.</strong> 파일을 삭제하지 않는다. &quot;확인할 수 없음&quot;과 &quot;참조가 없음&quot;을 같은
+상태로 취급하지 않는다.</p>
+</details><h3>Q12. 왜 휴지통 로그도 참조 검사에 포함하는가?</h3><details><summary>정답 및 해설 보기</summary><p><strong>A.</strong> 휴지통 로그는 복원될 수 있으므로 여전히 attachment를 정상적으로
+소유하고 있기 때문이다.</p>
+</details><h3>Q13. 왜 `NotFoundError`를 성공으로 처리하는가?</h3><details><summary>정답 및 해설 보기</summary><p><strong>A.</strong> 파일이 이미 없다면 삭제의 최종 목표가 이미 달성됐기 때문이다.
+이로써 삭제와 Recovery가 멱등적으로 동작한다.</p>
+</details><h3>Q14. 왜 Grace Period가 필요한가?</h3><details><summary>정답 및 해설 보기</summary><p><strong>A.</strong> 방금 생성되어 아직 편집 중인 Pending 파일을 Recovery가 고아파일로
+오판하는 것을 방지하기 위해서다.</p>
+</details><h3>Q15. 자동 Recovery를 왜 `App.tsx`에서 바로 실행하지 않는가?</h3><details><summary>정답 및 해설 보기</summary><p><strong>A.</strong> 인증 복원 전에 DB 확인이 실행되는 것을 피하기 위해서다. 인증이
+확정된 <code>RequireAuthOutlet</code> 안에서 background 작업으로 실행하는 편이
+안전하다.</p>
+</details><h3>Q16. Blob URL을 해제하는 이유는?</h3><details><summary>정답 및 해설 보기</summary><p>불필요한 브라우저 리소스를 해제한다. 사용 중인 URL은 유지한다.</p>
+</details><h3>Q17. 기존 store를 유지하는 이유는?</h3><details><summary>정답 및 해설 보기</summary><p>version 2에서도 handles를 유지하고 pending-attachments를 추가한다.</p>
+</details><h3>Q18. 편집 Transaction이란?</h3><details><summary>정답 및 해설 보기</summary><p>DB와 파일 조작은 단일 원자적 작업이 아니므로 저장과 보상적 Rollback을 조정한다.</p>
+</details><h3>Q19. Promise Dedupe란?</h3><details><summary>정답 및 해설 보기</summary><p>실행 중 Promise를 공유하는 설계 방향이다. 탭 간 잠금은 아니다.</p>
+</details><h3>Q20. 상대경로를 사용하는 이유는?</h3><details><summary>정답 및 해설 보기</summary><p>드라이브 의존성을 줄인다. 올바른 Root Directory 검증도 필요하다.</p>
+</details></article><article data-lang="ko" data-tab="2" lang="ko" hidden><h2>코딩테스트</h2><p>학습용 예제이며 실행 미검증. 올바른 사용자·Root Directory·참조 범위 검증을 전제로 한다. DB 확인 실패는 예외로 전달하며 경쟁 조건은 별도 보호가 필요하다.</p><h3>01. 기존 storageType 기본값을 처리하라.</h3><details><summary>정답 및 해설 보기</summary><pre><code class="language-ts">type StorageType = &quot;local&quot; | &quot;supabase&quot;;
+type Attachment = { id: string; path: string; storageType?: StorageType };
+function getStorageType(attachment: Attachment): StorageType {
+  return attachment.storageType ?? &quot;supabase&quot;;
+}
+</code></pre>
+</details><h3>02. File 변경 및 언마운트 시 Blob URL을 해제하는 Hook을 구현하라.</h3><details><summary>정답 및 해설 보기</summary><pre><code class="language-ts">import { useEffect, useState } from &quot;react&quot;;
+function useBlobUrl(file: File | null) {
+  const [url, setUrl] = useState&lt;string | null&gt;(null);
+  useEffect(() =&gt; {
+    if (!file) { setUrl(null); return; }
+    const objectUrl = URL.createObjectURL(file);
+    setUrl(objectUrl);
+    return () =&gt; URL.revokeObjectURL(objectUrl);
+  }, [file]);
+  return url;
+}
+</code></pre>
+</details><h3>03. NotFoundError만 성공으로 처리하는 삭제 함수를 구현하라.</h3><details><summary>정답 및 해설 보기</summary><pre><code class="language-ts">async function removeFile(directory: FileSystemDirectoryHandle, fileName: string): Promise&lt;void&gt; {
+  try { await directory.removeEntry(fileName); }
+  catch (error) {
+    if (error instanceof DOMException &amp;&amp; error.name === &quot;NotFoundError&quot;) return;
+    throw error;
+  }
+}
+</code></pre>
+</details><h3>04. Grace Period, DB 참조 확인, 삭제 성공 후 Pending 해제를 구현하라.</h3><details><summary>정답 및 해설 보기</summary><pre><code class="language-ts">type PendingAttachment = { id: string; path: string; createdAt: number };
+type RecoveryDeps = {
+  isReferenced: (path: string) =&gt; Promise&lt;boolean&gt;;
+  deleteFile: (path: string) =&gt; Promise&lt;void&gt;;
+  clearPending: (id: string) =&gt; Promise&lt;void&gt;;
+};
+type RecoveryResult = &quot;deferred&quot; | &quot;preserved&quot; | &quot;deleted&quot; | &quot;retry&quot;;
+async function recoverAttachment(pending: PendingAttachment, deps: RecoveryDeps, gracePeriodMs: number, now = Date.now()): Promise&lt;RecoveryResult&gt; {
+  if (now - pending.createdAt &lt; gracePeriodMs) return &quot;deferred&quot;;
+  try {
+    const referenced = await deps.isReferenced(pending.path);
+    if (referenced) {
+      await deps.clearPending(pending.id);
+      return &quot;preserved&quot;;
+    }
+    await deps.deleteFile(pending.path);
+    await deps.clearPending(pending.id);
+    return &quot;deleted&quot;;
+  } catch { return &quot;retry&quot;; }
+}
+</code></pre>
+</details><h3>05. 실행 중 Promise를 공유하고 성공·실패 후 초기화하라.</h3><details><summary>정답 및 해설 보기</summary><pre><code class="language-ts">function createRecoveryRunner(recover: () =&gt; Promise&lt;void&gt;) {
+  let running: Promise&lt;void&gt; | null = null;
+  return function run(): Promise&lt;void&gt; {
+    if (running) return running;
+    running = Promise.resolve().then(recover).finally(() =&gt; { running = null; });
+    return running;
+  };
+}
+</code></pre>
+</details></article><article data-lang="ko" data-tab="3" lang="ko" hidden><h2>개발일지</h2><h1>Shiori의 첨부파일 시스템을 Local-first 구조로 전환하며</h1>
+<p>오늘은 Shiori의 첨부파일 저장 구조를 기존 Supabase Storage 중심 방식에서
+Local-first 방식으로 전환했다. 처음에는 클라우드 저장공간 사용량을
+줄이기 위해 신규 첨부파일을 로컬 디스크에 저장하면 될 것처럼 보였다.
+하지만 실제 구현을 진행하면서 Local-first는 단순한 저장 위치 변경이
+아니라 파일의 전체 생명주기를 다시 설계해야 하는 작업이라는 점이
+분명해졌다.</p>
+<p>브라우저는 보안상 사용자의 로컬 디스크에 임의로 접근할 수 없다. 따라서
+File System Access API를 이용해 사용자가 직접 저장 폴더를 선택하도록
+만들었다. 선택된 <code>FileSystemDirectoryHandle</code>은 IndexedDB에 저장해
+새로고침 이후에도 다시 사용할 수 있도록 했고, Supabase DB에는 특정
+드라이브에 종속되는 절대경로 대신 <code>attachments/YYYY/MM/DD/...</code> 형태의
+상대경로만 저장하도록 했다.</p>
+<p>기존 데이터와의 호환성도 중요했다. 이미 Supabase Storage에 저장된
+첨부파일을 모두 다시 옮기는 대신 Local과 Supabase를 동시에 지원하는
+구조를 선택했다. 새 첨부파일에는 <code>storageType: &quot;local&quot;</code>을 기록하고, 기존
+데이터처럼 <code>storageType</code>이 없는 경우에는 Supabase 파일로 해석한다. 공통
+Resolver를 통해 Supabase 파일은 Signed URL, Local 파일은 Blob URL로
+제공하여 UI가 실제 저장 위치를 직접 판단하지 않도록 했다.</p>
+<p>파일 저장보다 더 어려운 부분은 삭제와 편집 Transaction이었다. 로그를
+일반 삭제했을 때는 휴지통에서 복원할 수 있어야 하므로 실제 첨부파일을
+삭제해서는 안 된다. 따라서 일반 삭제에서는 파일을 유지하고, 휴지통에서
+영구삭제할 때만 물리 파일을 삭제하도록 했다. 편집 중 새로 첨부한 파일은
+별도로 추적해 저장하면 유지하고, 취소하면 삭제하며, 저장 전에 제거한
+파일은 DB commit 이후 정리하도록 했다.</p>
+<p>그러나 React의 메모리 상태만으로는 F5와 브라우저 강제종료를 처리할 수
+없었다. 파일은 디스크에 생성됐지만 <code>createdAttachmentsRef</code> 같은 메모리
+정보가 사라지면 어떤 파일이 정상 저장된 것인지 판단할 수 없기 때문이다.
+이를 해결하기 위해 IndexedDB를 version 2로 올리고 <code>pending-attachments</code>
+store를 추가해 Persistent Pending Journal을 구축했다.</p>
+<p>Local 파일이 생성되면 즉시 Pending Record를 남기고, 정상 저장이나 취소가
+완료되면 해당 record를 제거한다. 덕분에 브라우저가 갑자기 종료되더라도
+다음 실행에서 처리되지 않은 attachment를 다시 발견할 수 있게 됐다.</p>
+<p>Recovery 과정에서는 데이터 안전성을 최우선으로 했다. Pending Record가
+존재한다고 해서 파일을 바로 삭제하면 안 된다. DB 저장은 성공했지만
+Pending Record를 제거하기 직전에 브라우저가 종료됐을 수도 있기 때문이다.
+따라서 Recovery는 먼저 Supabase의 <code>shiori_items.attachments</code>를 확인하고,
+DB에서 실제로 참조 중인 파일이라면 정상 파일로 판단해 유지한다. DB에
+참조가 없는 경우에만 고아파일로 판단해 삭제한다.</p>
+<p>휴지통의 로그도 정상 참조로 포함했다. Shiori에서는 휴지통의 로그를 다시
+복원할 수 있으므로 <code>is_deleted = true</code>라는 이유만으로 attachment를
+고아파일로 판단해서는 안 된다. DB 조회가 실패하거나 Local 폴더 권한이
+없는 경우에도 파일을 삭제하지 않고 Pending 상태를 유지해 나중에 다시
+시도하도록 했다.</p>
+<p>테스트 과정에서는 이미 삭제된 파일 때문에 <code>NotFoundError</code>가 발생하는
+상황도 확인했다. 이 경우 실제 목표인 &quot;파일이 없는 상태&quot;는 이미 달성된
+것이므로 실패가 아니라 성공으로 처리하도록 삭제 함수를 멱등적으로
+개선했다. 또한 최근 생성된 Pending 파일을 잘못 정리하지 않도록 Grace
+Period를 두었다.</p>
+<p>마지막으로 자동 Recovery는 앱이 시작되자마자 무조건 실행하는 대신 인증
+상태가 확정된 이후 실행하도록 설계했다. <code>RequireAuthOutlet</code> 내부에서
+<code>LocalAttachmentRecoveryRunner</code>를 실행해 로그인된 사용자에 대해서만
+background recovery가 동작하도록 구성했다. Recovery가 실패하더라도 앱
+화면 진입을 막지 않도록 분리한 것도 중요한 설계 결정이었다.</p>
+<p>오늘 작업의 핵심은 파일을 어디에 저장할 것인가를 결정한 것이 아니다.
+파일이 생성된 순간부터 저장, 취소, 휴지통, 영구삭제, F5, 강제종료,
+복구를 거쳐 최종적으로 사라질 때까지 어떻게 안전하게 책임질 것인가를
+설계한 것이다. Shiori의 Local-first 구조는 이제 단순한 로컬 저장 기능이
+아니라 첨부파일의 전체 생명주기를 관리하는 아키텍처로 발전했다.</p>
+<hr><h1>Shiori Local-first Attachment Storage</h1>
+<h2>오늘 한 작업 --- 리스트 형식</h2>
+<ol>
+<li><strong>신규 첨부파일을 Local-first 방식으로 전환</strong><ul>
+<li>신규 파일은 Supabase Storage 대신 로컬 디스크에 저장.</li>
+<li>Supabase는 인증, DB, 메타데이터 관리에 계속 사용.</li>
+<li>기존 Supabase 첨부파일은 그대로 호환.</li>
+</ul>
+</li>
+<li><strong>File System Access API 적용</strong><ul>
+<li>사용자가 직접 로컬 저장 폴더를 선택하도록 구현.</li>
+<li><code>FileSystemDirectoryHandle</code>을 IndexedDB에 저장.</li>
+</ul>
+</li>
+<li><strong>상대경로 기반 파일 관리</strong><ul>
+<li>DB에는 절대경로를 저장하지 않음.</li>
+<li><code>attachments/YYYY/MM/DD/&lt;UUID&gt;.&lt;extension&gt;</code> 형태의 상대경로만
+저장.</li>
+</ul>
+</li>
+<li><strong>Local / Supabase 호환 구조 구축</strong><ul>
+<li><code>storageType: &quot;local&quot; | &quot;supabase&quot;</code> 도입.</li>
+<li>기존 데이터는 <code>storageType ?? &quot;supabase&quot;</code>로 하위호환.</li>
+</ul>
+</li>
+<li><strong>공통 Attachment Resolver 구축</strong><ul>
+<li>Supabase → Signed URL.</li>
+<li>Local → Blob URL.</li>
+<li>UI가 저장소 종류를 직접 판단하지 않도록 분리.</li>
+</ul>
+</li>
+<li><strong>Blob URL 생명주기 관리</strong><ul>
+<li><code>URL.createObjectURL()</code>로 Local 파일 표시.</li>
+<li>사용 종료 후 <code>URL.revokeObjectURL()</code>로 해제.</li>
+</ul>
+</li>
+<li><strong>휴지통 정책 유지</strong><ul>
+<li>일반 로그 삭제 시 첨부파일 유지.</li>
+<li>휴지통 복원 시 기존 파일 그대로 사용.</li>
+<li>휴지통 영구삭제 시 실제 파일 삭제.</li>
+</ul>
+</li>
+<li><strong>Local 삭제의 멱등성 확보</strong><ul>
+<li><code>NotFoundError</code>는 이미 삭제된 상태로 보고 성공 처리.</li>
+</ul>
+</li>
+<li><strong>편집 Transaction 구현</strong><ul>
+<li>편집 중 새로 생성된 첨부파일 추적.</li>
+<li>저장 성공 시 사용 중인 파일 유지.</li>
+<li>저장 전에 제거한 신규 파일은 실제 삭제.</li>
+<li>취소 시 해당 편집에서 생성된 신규 파일만 rollback.</li>
+</ul>
+</li>
+<li><strong>IndexedDB v2 Migration</strong><ul>
+<li><code>shiori-local-storage</code> DB를 version 1 → 2로 변경.</li>
+<li>기존 <code>handles</code> store 유지.</li>
+<li><code>pending-attachments</code> store 추가.</li>
+</ul>
+</li>
+<li><strong>Persistent Pending Journal 구축</strong><ul>
+<li>Local 파일 생성 직후 Pending Record 기록.</li>
+<li>정상 저장, 취소, 삭제 성공 후 Pending 해제.</li>
+</ul>
+</li>
+<li><strong>F5/강제종료 대응</strong><ul>
+<li>메모리 상태만으로 해결하지 않고 IndexedDB에서 미완료
+attachment를 추적.</li>
+</ul>
+</li>
+<li><strong>Crash Recovery 구현</strong><ul>
+<li>Pending attachment를 <code>shiori_items.attachments</code>와 대조.</li>
+<li>DB 참조 있음 → 파일 유지 + Pending 해제.</li>
+<li>DB 참조 없음 → Local 파일 삭제 + Pending 해제.</li>
+<li>DB 조회 실패 → 삭제하지 않고 Pending 유지.</li>
+</ul>
+</li>
+<li><strong>휴지통 데이터도 정상 참조로 포함</strong><ul>
+<li><code>is_deleted = true</code>인 로그도 복원 가능하므로 attachment 참조로
+인정.</li>
+</ul>
+</li>
+<li><strong>Grace Period 도입</strong><ul>
+<li>최근 생성된 Pending 파일은 편집 중일 수 있으므로 즉시
+Recovery하지 않음.</li>
+</ul>
+</li>
+<li><strong>Local 권한 상태 점검</strong><ul>
+<li>Directory Handle이 있어도 권한이 <code>prompt</code>일 수 있음을 확인.</li>
+<li><code>queryPermission()</code>과 <code>requestPermission()</code> 역할을 분리.</li>
+</ul>
+</li>
+<li><strong>Recovery Fail-safe 설계</strong><ul>
+<li>DB 오류, 권한 부족, 삭제 실패 시 안전하게 파일과 Pending을 보존.</li>
+<li>이미 파일이 없는 경우는 cleanup 성공으로 처리.</li>
+</ul>
+</li>
+<li><strong>자동 Recovery 구조 설계</strong><ul>
+<li><code>App.tsx</code>에서 무조건 실행하지 않음.</li>
+<li>인증 완료 후 <code>RequireAuthOutlet</code> 안에서 background recovery
+실행.</li>
+</ul>
+</li>
+<li><strong>중복 실행 대응 방향 정리</strong><ul>
+<li>React <code>useRef</code>에만 의존하지 않고 service 레벨에서 실행 중
+Promise를 공유하는 dedupe 구조 설계.</li>
+</ul>
+</li>
+</ol>
+<h3>핵심</h3>
+<p><strong>오늘 작업의 핵심은 Supabase 파일을 단순히 로컬로 옮긴 것이 아니라,
+첨부파일 생성부터 저장·취소·휴지통·영구삭제·F5·강제종료·복구까지 하나의
+안전한 생명주기로 설계한 것이다.</strong></p>
+</article></main><footer>SHIORI · 2026-10-07</footer><script>const labels={"ja": ["総まとめ", "質問と回答", "コーディングテスト", "開発日誌", "解答を見る"], "en": ["Summary", "Q&A", "Coding test", "Development journal", "Show answer"], "ko": ["총정리", "문제답변", "코딩테스트", "개발일지", "정답 및 해설 보기"]};let lang='ko',tab=0;function render(){document.documentElement.lang=lang;document.querySelectorAll('article').forEach(a=>a.hidden=a.dataset.lang!==lang||Number(a.dataset.tab)!==tab);document.querySelectorAll('[data-language]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.language===lang));document.querySelectorAll('[data-section]').forEach(b=>{b.textContent=labels[lang][Number(b.dataset.section)];b.setAttribute('aria-pressed',Number(b.dataset.section)===tab)});}document.querySelectorAll('[data-language]').forEach(b=>b.onclick=()=>{lang=b.dataset.language;render()});document.querySelectorAll('[data-section]').forEach(b=>b.onclick=()=>{tab=Number(b.dataset.section);render();window.scrollTo(0,0)});render();</script></body></html>

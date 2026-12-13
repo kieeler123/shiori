@@ -1,0 +1,837 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shiori · 2026-07-26</title><style> *{box-sizing:border-box}body{margin:0;background:#0b1423;color:#e3edf8;font:16px/1.8 system-ui,sans-serif}header,main{max-width:1050px;margin:auto;padding:24px}header{padding-top:44px}small{color:#80b8d6;letter-spacing:2px}h1,h2,h3{line-height:1.4}h2{color:#a7d9e9;border-bottom:1px solid #34465d;padding-bottom:10px}nav{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}button{background:#18283e;color:#e3edf8;border:1px solid #39516b;border-radius:9px;padding:10px 16px;cursor:pointer;font:inherit}button[aria-pressed=true]{background:#9bd9d0;color:#102b30}article{background:#132136;border:1px solid #34465d;border-radius:16px;padding:clamp(16px,4vw,40px);overflow-wrap:anywhere}pre{background:#08111e;padding:16px;border-radius:10px;overflow:auto}code{color:#b4e5d8}details{background:#192c43;padding:12px 18px;border-radius:8px;margin:12px 0}summary{cursor:pointer;color:#b4e5d8}a{color:#9dd7f0} [hidden]{display:none!important}</style><header><small>SHIORI / DEVELOPER ARCHIVE · 2026.07.26</small><h1>Markdown Import &amp; Internal Links</h1><nav id="languages"><button data-l="ja">日本語</button><button data-l="en">English</button><button data-l="ko">한국어</button></nav><nav id="tabs"></nav></header><main><article data-lang="ja" data-tab="0" hidden><h1>Shiori — 総まとめ</h1>
+<p>2026-07-26 · Markdown Import &amp; Internal Links</p>
+<h2>1. リスト形式</h2>
+<h3>目的</h3>
+<ul>
+<li>Markdown ファイルをシオリへ取り込み、本文・表・リンク・画像を正しく表示できるようにする。</li>
+<li>同一ログに添付された複数の Markdown ファイル間で、相対リンクによる移動を可能にする。</li>
+<li>Markdown を本文として取り込んだ場合と、添付 Markdown として閲覧する場合の両方に対応する。</li>
+</ul>
+<h3>今日行った作業</h3>
+<ul>
+<li><code>MarkdownImportButton</code> の Markdown インポート処理を確認した。</li>
+<li>Markdown ファイルと関連画像を同時に選択し、<code>importMarkdownAssets</code> で画像をアップロードする流れを整理した。</li>
+<li><code>LogEditor</code> で Markdown のインポート結果を <code>content</code> に反映する構造を確認した。</li>
+<li>元の Markdown ファイル名を保存するため、<code>source_filename</code> を追加した。</li>
+<li><code>dbCreate</code> / <code>dbUpdate</code> に <code>source_filename</code> の保存処理を追加した。</li>
+<li><code>SELECT_DETAIL</code> に <code>source_filename</code> を追加した。</li>
+<li><code>shiori_items_v</code> に <code>source_filename</code> を含める方向で DB View を調整した。</li>
+<li><code>dbFindBySourceFilename()</code> を追加し、ファイル名から別のログを検索できるようにした。</li>
+<li><code>LogContentRenderer</code> の Markdown 表示に <code>react-markdown</code>、<code>remark-gfm</code>、<code>rehype-raw</code>、<code>rehype-slug</code> を利用した。</li>
+<li>Markdown の表を GFM（GitHub Flavored Markdown）形式で表示できるようにした。</li>
+<li>Markdown 本文内の <code>.md</code> リンクを、通常のブラウザの相対 URL として処理しないようにした。</li>
+<li>詳細ページでは、リンク先のファイルをまず現在のログの <code>attachments</code> から検索するように整理した。</li>
+<li>添付ファイル内に対象が存在しない場合は、<code>source_filename</code> による別ログの検索へフォールバックする設計にした。</li>
+<li><code>MarkdownViewerPage</code> では同一ログの <code>attachments</code> を保持し、ファイル名からリンク先の Markdown ファイルを検索するようにした。</li>
+<li><code>GENERAL.md → JLPT.md → JLPT-ANSWER.md</code> のような添付 Markdown ファイル間の移動を実現した。</li>
+<li><code>.md#anchor</code> の形式を解析し、別の Markdown ファイルを開いた後に対象の見出しまでスクロールできるようにした。</li>
+<li>現在表示している Markdown ファイル内を移動する <code>#anchor</code> リンクにも対応した。</li>
+<li><code>rehype-slug</code> を利用して Markdown の見出しに ID を付与した。</li>
+<li>ローカル画像のパスについては、対応する添付ファイルを検索し、Supabase の署名付き URL（Signed URL）に置き換える既存の処理を維持した。</li>
+<li>外部の HTTP/HTTPS リンクは、新しいタブで開くように処理を分離した。</li>
+<li>リンクをクリックした際に <code>target not found</code> が発生する原因が、詳細ページと Markdown Viewer におけるリンクの解決方法の違いにあることを確認した。</li>
+<li>最終的に、詳細ページと添付 Markdown Viewer の両方で正常にリンク先へ移動できるよう、それぞれの役割と処理を分離した。</li>
+</ul>
+<h2>技術整理</h2>
+<ul>
+<li><code>source_filename</code>：本文として取り込んだログの検索キー。</li>
+<li><code>attachment.name</code>：同一ログ内の添付ファイルの検索キー。</li>
+<li><code>remark-gfm</code>：表などの GFM 拡張。</li>
+<li><code>rehype-raw</code>：埋め込み HTML の解析。信頼できない入力にはサニタイズを検討する。</li>
+<li><code>rehype-slug</code>：見出し ID の生成。</li>
+</ul>
+<h2>今後の確認候補</h2>
+<p>同名ファイル、存在しないアンカー、URL エンコード、署名付き URL の期限を検証する。これらは追加提案である。</p>
+</article><article data-lang="ja" data-tab="1" hidden><h1>Shiori — 問題・解説</h1>
+<p>2026-07-26 · Markdown Import &amp; Internal Links</p>
+<h3>Q1. Markdown をインポートしたのに、なぜリンク先を開けなかったのか？</h3>
+<details>
+<summary>解答・解説</summary>
+
+<p>A. Markdown の相対リンクをブラウザが通常の URL
+として解釈していたため。React Router に存在しないパスへ移動し、最終的に
+catch-all ルートによってメインページへ戻されていた。</p>
+</details>
+
+<h3>Q2. <code>source_filename</code> はなぜ追加したのか？</h3>
+<details>
+<summary>解答・解説</summary>
+
+<p>A. インポート元 Markdown のファイル名を DB に保存し、Markdown 内の <code>.md</code>
+リンクから対応する別ログを検索できるようにするため。</p>
+</details>
+
+<h3>Q3. それなら <code>source_filename</code> だけで十分ではないのか？</h3>
+<details>
+<summary>解答・解説</summary>
+
+<p>A. 十分ではない。同一ログに <code>GENERAL.md</code>, <code>JLPT.md</code>, <code>JLPT-ANSWER.md</code>
+が添付されている場合、それらは別ログではなく添付ファイルである。そのため
+<code>attachment.name</code> から検索する処理も必要だった。</p>
+</details>
+
+<h3>Q4. 詳細ページで <code>Markdown target not found</code> が出た理由は？</h3>
+<details>
+<summary>解答・解説</summary>
+
+<p>A. 詳細ページの <code>LogContentRenderer</code> が <code>.md</code> リンクを最初から
+<code>dbFindBySourceFilename()</code>
+で検索していたため。実際の対象は同一ログの添付ファイルだったので見つからなかった。</p>
+</details>
+
+<h3>Q5. どのように解決したのか？</h3>
+<details>
+<summary>解答・解説</summary>
+
+<p>A. 詳細ページでは現在ログの <code>attachments</code>
+を最初に検索し、見つかった場合は
+<code>/logs/:logId/attachments/:attachmentId/markdown</code>
+へ移動するようにした。見つからない場合だけ <code>source_filename</code>
+検索へフォールバックする。</p>
+</details>
+
+<h3>Q6. <code>MarkdownViewerPage</code> では何が違うのか？</h3>
+<details>
+<summary>解答・解説</summary>
+
+<p>A. Viewer 内の <code>.md</code> リンクは基本的に同一ログの添付 Markdown
+間のリンクとして扱う。リンクのファイル名と <code>attachment.name</code>
+を比較し、対象の <code>attachment.id</code> を取得して Viewer のルートへ移動する。</p>
+</details>
+
+<h3>Q7. <code>#anchor</code> はどう処理したのか？</h3>
+<details>
+<summary>解答・解説</summary>
+
+<p>A. <code>.md#anchor</code> をファイル部分とアンカー部分に分離し、対象 Markdown
+を開いた後で <code>document.getElementById()</code> と <code>scrollIntoView()</code>
+を使って見出し位置へ移動するようにした。</p>
+</details>
+
+<h3>Q8. <code>rehype-slug</code> は何のために必要だったのか？</h3>
+<details>
+<summary>解答・解説</summary>
+
+<p>A. Markdown の見出しに安定した <code>id</code> を生成し、<code>#anchor</code> が実際の DOM
+要素を参照できるようにするため。</p>
+</details>
+
+<h3>Q9. 画像処理はどうしたのか？</h3>
+<details>
+<summary>解答・解説</summary>
+
+<p>A. Markdown と HTML
+の画像ソースからローカルパスを検出し、同一ログの添付ファイルを検索した。対象ファイルには
+Supabase Storage の Signed URL を生成し、Markdown
+内のパスを置換する既存方式を維持した。</p>
+</details>
+
+<h3>Q10. 最終的なリンク解決の優先順位は？</h3>
+<details>
+<summary>解答・解説</summary>
+
+<p>A. 詳細ページでは「現在ログの添付ファイル → <code>source_filename</code>
+を持つ別ログ」の順。Markdown Viewer
+では「現在ログの添付ファイル」を基本とする。この分離によって両方の利用方法を共存させた。</p>
+</details>
+
+<h3>ヒント</h3>
+<p>リンク問題をデバッグするときは、<code>href</code>、解決したファイル名、
+<code>attachment.id</code>、最終的な <code>navigate()</code> のパスをまとめてコンソールに出力すると、
+どの段階で問題が発生したのかを素早く確認できる。</p>
+</article><article data-lang="ja" data-tab="2" hidden><h1>Shiori — コーディングテスト</h1>
+<p>2026-07-26 · Markdown Import &amp; Internal Links</p>
+<p>元の記録に完全なソースコードやテスト結果はない。以下の実習は復習用の新規例であり、当日の実装ではない。</p>
+<h2>01. 相対リンクをファイル名とアンカーに分離する</h2>
+<p>ローカルの単純な相対パスを対象とし、最後のパス要素とアンカーを返す。</p>
+<details>
+<summary>模範解答</summary>
+
+<pre><code class="language-ts">function splitLink(href: string) {
+  const index = href.indexOf(&quot;#&quot;);
+  const path = index &lt; 0 ? href : href.slice(0, index);
+  const anchor = index &lt; 0 ? &quot;&quot; : href.slice(index + 1);
+  return { filename: path.split(&quot;/&quot;).pop() ?? &quot;&quot;, anchor };
+}
+console.assert(splitLink(&quot;./JLPT.md#grammar&quot;).filename === &quot;JLPT.md&quot;);
+console.assert(splitLink(&quot;#grammar&quot;).anchor === &quot;grammar&quot;);
+</code></pre>
+<p><code>#</code> だけのリンクではファイル名が空になる。外部 URL やエンコード処理は対象外。</p>
+</details>
+
+<h2>02. 添付ファイルを優先して検索する</h2>
+<p>同名の添付ファイルがあればその ID を返す。なければログ検索を呼び出す。</p>
+<details>
+<summary>模範解答</summary>
+
+<pre><code class="language-ts">type Attachment = { id: string; name: string };
+async function resolveLink(
+  filename: string, attachments: Attachment[],
+  findLog: (name: string) =&gt; Promise&lt;string | null&gt;,
+) {
+  const matches = attachments.filter(a =&gt; a.name === filename);
+  if (matches.length &gt; 1) throw new Error(&quot;AMBIGUOUS_TARGET&quot;);
+  if (matches.length === 1) return { kind: &quot;attachment&quot;, id: matches[0].id };
+  const id = await findLog(filename);
+  return id ? { kind: &quot;log&quot;, id } : null;
+}
+</code></pre>
+<p>添付ファイルの検索と DB 検索を分離する。同名の重複は追加の安全対策として拒否する。</p>
+</details>
+
+<h2>03. 描画後に見出しへ移動する</h2>
+<p>描画完了後に ID を検索し、存在するときだけスクロールする。</p>
+<details>
+<summary>模範解答</summary>
+
+<pre><code class="language-ts">function scrollToHeading(anchor: string): boolean {
+  const heading = document.getElementById(anchor);
+  if (!heading) return false;
+  heading.scrollIntoView({ block: &quot;start&quot; });
+  return true;
+}
+</code></pre>
+<p>呼び出し側が描画完了を保証する必要がある。</p>
+</details>
+
+</article><article data-lang="ja" data-tab="3" hidden><h1>Shiori — 開発日誌</h1>
+<p>2026-07-26 · Markdown Import &amp; Internal Links</p>
+<p>今日の作業の中心は、シオリに取り込んだ Markdown
+を単に「表示できる文章」ではなく、元の文書構造を保ったまま移動できるコンテンツとして扱うことだった。最初は
+Markdown
+の表、画像、リンクを詳細ページで正しく読めるようにすることから始まった。しかし実装を進めると、Markdown
+のリンクには二つの異なる意味があることが分かった。</p>
+<p>一つ目は、Markdown
+をシオリの本文としてインポートした場合である。この場合、元ファイル名を
+<code>source_filename</code> として保存しておけば、文書内の <code>.md</code>
+リンクから対応する別のシオリログを検索できる。そのため <code>dbCreate</code>,
+<code>dbUpdate</code>, 詳細取得用 SELECT、DB View に <code>source_filename</code>
+を通す構造を追加し、<code>dbFindBySourceFilename()</code> でファイル名からログ ID
+を解決できるようにした。</p>
+<p>二つ目は、一つのログに複数の Markdown が添付されている場合である。今回の
+<code>GENERAL</code>, <code>JLPT</code>, <code>JLPT-ANSWER</code>
+の関係はこちらに該当した。これらは三つの別ログではなく、同一ログに属する三つの添付ファイルである。そのため
+<code>source_filename</code>
+を検索してもリンク先は見つからない。ここが詳細ページではリンクを見つけられないのに、Markdown
+Viewer 内では見つけられるという症状の原因だった。</p>
+<p>そこでリンク解決の責任を整理した。詳細ページの <code>LogContentRenderer</code> では
+<code>.md</code> リンクがクリックされたとき、まず現在ログの <code>attachments</code>
+から同名ファイルを探す。見つかれば <code>attachment.id</code> を使って Markdown
+Viewer へ移動する。添付ファイルに存在しない場合だけ <code>source_filename</code>
+を使って別ログを検索する。これにより既存の仕組みを削除せず、二種類の
+Markdown 利用方法を両立できた。</p>
+<p><code>MarkdownViewerPage</code> ではさらに、同一ログ内の Markdown
+添付ファイル間の移動を担当させた。相対リンクからファイル名を抽出し、<code>attachment.name</code>
+と比較して対象を特定する。<code>GENERAL.md</code> から <code>JLPT.md</code>、そこから
+<code>JLPT-ANSWER.md</code>、さらに元の文書へ戻るといった移動が React Router
+の正式な Viewer URL を通して行えるようになった。</p>
+<p>また、リンクが <code>.md#anchor</code> の形を持つ場合も考慮した。<code>rehype-slug</code> で
+Markdown 見出しに ID
+を生成し、リンクをファイル名とアンカーに分離する。対象ファイルの読み込みが完了した後、<code>scrollIntoView()</code>
+で該当見出しへ移動することで、文書間リンクだけでなく文書内の特定セクションまで再現できるようになった。</p>
+<p>画像については、Markdown
+の相対画像パスを同一ログの添付ファイルから検索し、Supabase Storage の
+Signed URL に変換する方式を維持した。これにより Markdown
+原稿がローカル相対パスを使っていても、シオリ上ではアップロード済み画像を表示できる。</p>
+<p>最終的に、シオリの Markdown 処理は「本文としてインポートされた
+Markdown」と「ログに添付された
+Markdown」を区別しながら、両方を一つの閲覧体験としてつなぐ構造になった。今回重要だったのは単に
+リンクのクリックエラーを修正しただけではなく、リンク先の種類に応じて resolver の責任を分離したことである。この構造を維持すれば、今後 Markdown 文書セットが増えても、既存機能を大きく変更せずに拡張できる。</p>
+<h3>ヒント</h3>
+<p>今後 Markdown
+関連機能を追加するときは、「このリンクは別ログを指すのか、同じログの添付ファイルを指すのか」を最初に決めると設計が崩れにくい。</p>
+<hr />
+<p>元の記録に完全なソースコードやテスト結果はない。</p>
+</article><article data-lang="en" data-tab="0" hidden><h1>Shiori — Summary</h1>
+<p>2026-07-26 · Markdown Import &amp; Internal Links</p>
+<h2>1. List Format</h2>
+<h3>Goals</h3>
+<ul>
+<li>Import Markdown into Shiori while preserving readable content,
+tables, links, and images.</li>
+<li>Allow relative links to navigate between multiple Markdown files
+attached to the same log.</li>
+<li>Support both Markdown imported as log content and Markdown opened as
+an attachment.</li>
+</ul>
+<h3>Work Completed Today</h3>
+<ul>
+<li>Reviewed the Markdown import flow in <code>MarkdownImportButton</code>.</li>
+<li>Confirmed that a Markdown file and its related images can be
+selected together and processed by <code>importMarkdownAssets</code>.</li>
+<li>Verified that <code>LogEditor</code> places the imported Markdown into
+<code>content</code>.</li>
+<li>Added <code>source_filename</code> to preserve the original Markdown filename.</li>
+<li>Added <code>source_filename</code> handling to <code>dbCreate</code> and <code>dbUpdate</code>.</li>
+<li>Added <code>source_filename</code> to <code>SELECT_DETAIL</code>.</li>
+<li>Adjusted the <code>shiori_items_v</code> design so the view can expose
+<code>source_filename</code>.</li>
+<li>Added <code>dbFindBySourceFilename()</code> to resolve another log by its
+imported source filename.</li>
+<li>Used <code>react-markdown</code>, <code>remark-gfm</code>, <code>rehype-raw</code>, and <code>rehype-slug</code>
+for Markdown rendering.</li>
+<li>Enabled GFM table rendering.</li>
+<li>Prevented local <code>.md</code> links from being treated as ordinary
+browser-relative URLs.</li>
+<li>Changed detail-page link resolution to search the current log's
+<code>attachments</code> first.</li>
+<li>Added a fallback to <code>source_filename</code> lookup when no matching
+attachment exists.</li>
+<li>Updated <code>MarkdownViewerPage</code> to retain all attachments belonging to
+the current log.</li>
+<li>Resolved linked Markdown attachments by comparing the link filename
+with <code>attachment.name</code>.</li>
+<li>Enabled navigation such as <code>GENERAL.md → JLPT.md → JLPT-ANSWER.md</code>.</li>
+<li>Added support for <code>.md#anchor</code> links.</li>
+<li>Added support for <code>#anchor</code> links inside the currently displayed
+Markdown.</li>
+<li>Used <code>rehype-slug</code> to generate IDs for Markdown headings.</li>
+<li>Preserved local-image resolution through Supabase Signed URLs.</li>
+<li>Kept external HTTP/HTTPS links separate and opened them normally.</li>
+<li>Identified that <code>Markdown target not found</code> came from different
+link-resolution rules in the detail page and attachment viewer.</li>
+<li>Finished by separating the responsibilities of the detail renderer
+and Markdown attachment viewer.</li>
+</ul>
+<h3>Final Architecture</h3>
+<pre><code class="language-text">LogDetailPage
+  ↓
+LogContentRenderer
+  ↓ .md link
+Search current log attachments first
+  ├─ Found → MarkdownViewerPage
+  └─ Not found → search another Log by source_filename
+
+MarkdownViewerPage
+  ↓ .md link
+Find filename in the same Log's attachments
+  ↓
+Open the linked Markdown attachment
+  ↓
+If an #anchor exists, scroll to that heading
+</code></pre>
+<h3>Tip</h3>
+<p>Keep <code>source_filename</code> and <code>attachment.name</code> as separate resolution
+mechanisms. The former identifies another imported log; the latter
+identifies a Markdown attachment belonging to the current log.</p>
+<h2>Technical review</h2>
+<ul>
+<li><code>source_filename</code>: lookup key for imported logs.</li>
+<li><code>attachment.name</code>: lookup key for attachments within a log.</li>
+<li><code>remark-gfm</code>: GFM extensions including tables.</li>
+<li><code>rehype-raw</code>: parses embedded HTML; consider sanitization for untrusted input.</li>
+<li><code>rehype-slug</code>: generates heading IDs.</li>
+</ul>
+<h2>Suggested follow-up</h2>
+<p>Check duplicate filenames, missing anchors, URL encoding and signed URL expiry. These are proposed checks.</p>
+</article><article data-lang="en" data-tab="1" hidden><h1>Shiori — QnA</h1>
+<p>2026-07-26 · Markdown Import &amp; Internal Links</p>
+<h3>Q1. Why did Markdown links fail after import?</h3>
+<details>
+<summary>Answer and explanation</summary>
+
+<p>A. Relative Markdown links were being interpreted as normal
+browser-relative URLs. The browser navigated to a route that React
+Router did not recognize, so the catch-all route eventually redirected
+the application to the main page.</p>
+</details>
+
+<h3>Q2. Why was <code>source_filename</code> added?</h3>
+<details>
+<summary>Answer and explanation</summary>
+
+<p>A. It preserves the original imported Markdown filename in the database,
+allowing a <code>.md</code> link to resolve to another Shiori log that originated
+from that file.</p>
+</details>
+
+<h3>Q3. Why wasn't <code>source_filename</code> enough?</h3>
+<details>
+<summary>Answer and explanation</summary>
+
+<p>A. <code>GENERAL.md</code>, <code>JLPT.md</code>, and <code>JLPT-ANSWER.md</code> can belong to one log
+as separate attachments. In that case they are not separate logs, so
+they must be resolved through <code>attachment.name</code>.</p>
+</details>
+
+<h3>Q4. Why did the detail page report <code>Markdown target not found</code>?</h3>
+<details>
+<summary>Answer and explanation</summary>
+
+<p>A. <code>LogContentRenderer</code> was immediately calling
+<code>dbFindBySourceFilename()</code> for the <code>.md</code> link. The target was actually
+an attachment of the current log, so no corresponding source-filename
+log existed.</p>
+</details>
+
+<h3>Q5. How was that fixed?</h3>
+<details>
+<summary>Answer and explanation</summary>
+
+<p>A. The detail renderer now searches the current log's attachments first.
+When a matching Markdown attachment exists, it navigates to
+<code>/logs/:logId/attachments/:attachmentId/markdown</code>. Only if no attachment
+matches does it fall back to the source-filename resolver.</p>
+</details>
+
+<h3>Q6. What does <code>MarkdownViewerPage</code> do differently?</h3>
+<details>
+<summary>Answer and explanation</summary>
+
+<p>A. It treats local <code>.md</code> links primarily as links between Markdown
+attachments in the same log. It compares the filename in the link with
+<code>attachment.name</code>, gets the target attachment ID, and navigates through
+the Markdown viewer route.</p>
+</details>
+
+<h3>Q7. How are <code>#anchor</code> links handled?</h3>
+<details>
+<summary>Answer and explanation</summary>
+
+<p>A. <code>.md#anchor</code> is split into a file path and an anchor. After the
+target Markdown is rendered, the viewer uses <code>document.getElementById()</code>
+and <code>scrollIntoView()</code> to move to the intended heading.</p>
+</details>
+
+<h3>Q8. Why is <code>rehype-slug</code> required?</h3>
+<details>
+<summary>Answer and explanation</summary>
+
+<p>A. It generates IDs for Markdown headings, giving anchor links stable
+DOM targets.</p>
+</details>
+
+<h3>Q9. How are local images handled?</h3>
+<details>
+<summary>Answer and explanation</summary>
+
+<p>A. Local image paths in Markdown and HTML are matched against
+attachments. A Supabase Storage Signed URL is generated for the matching
+attachment, and the original path is replaced before rendering.</p>
+</details>
+
+<h3>Q10. What is the final link-resolution priority?</h3>
+<details>
+<summary>Answer and explanation</summary>
+
+<p>A. On the detail page: current-log attachment first, then another log
+identified by <code>source_filename</code>. Inside the Markdown viewer: current-log
+Markdown attachments are the primary target.</p>
+</details>
+
+<h3>Tip</h3>
+<p>When debugging link resolution, log the original <code>href</code>, normalized
+filename, matched attachment ID, and final <code>navigate()</code> path together.
+This quickly reveals which resolution stage failed.</p>
+</article><article data-lang="en" data-tab="2" hidden><h1>Shiori — Coding Test</h1>
+<p>2026-07-26 · Markdown Import &amp; Internal Links</p>
+<p>The source records contain no complete implementation or test results. The exercises are new practice examples, not historical source code.</p>
+<h2>01. Split a relative link into filename and anchor</h2>
+<p>For simple local relative paths, return the final path segment and fragment.</p>
+<details>
+<summary>Sample solution</summary>
+
+<pre><code class="language-ts">function splitLink(href: string) {
+  const index = href.indexOf(&quot;#&quot;);
+  const path = index &lt; 0 ? href : href.slice(0, index);
+  const anchor = index &lt; 0 ? &quot;&quot; : href.slice(index + 1);
+  return { filename: path.split(&quot;/&quot;).pop() ?? &quot;&quot;, anchor };
+}
+console.assert(splitLink(&quot;./JLPT.md#grammar&quot;).filename === &quot;JLPT.md&quot;);
+console.assert(splitLink(&quot;#grammar&quot;).anchor === &quot;grammar&quot;);
+</code></pre>
+<p>An anchor-only link has an empty filename. External URLs and encoding are outside this exercise.</p>
+</details>
+
+<h2>02. Resolve attachments before imported logs</h2>
+<p>Return the matching attachment ID first; otherwise call the log lookup.</p>
+<details>
+<summary>Sample solution</summary>
+
+<pre><code class="language-ts">type Attachment = { id: string; name: string };
+async function resolveLink(
+  filename: string, attachments: Attachment[],
+  findLog: (name: string) =&gt; Promise&lt;string | null&gt;,
+) {
+  const matches = attachments.filter(a =&gt; a.name === filename);
+  if (matches.length &gt; 1) throw new Error(&quot;AMBIGUOUS_TARGET&quot;);
+  if (matches.length === 1) return { kind: &quot;attachment&quot;, id: matches[0].id };
+  const id = await findLog(filename);
+  return id ? { kind: &quot;log&quot;, id } : null;
+}
+</code></pre>
+<p>Separate attachment lookup from database lookup. Reject duplicate matches as an additional safeguard.</p>
+</details>
+
+<h2>03. Scroll to a heading after rendering</h2>
+<p>After rendering, find the ID and scroll only if the element exists.</p>
+<details>
+<summary>Sample solution</summary>
+
+<pre><code class="language-ts">function scrollToHeading(anchor: string): boolean {
+  const heading = document.getElementById(anchor);
+  if (!heading) return false;
+  heading.scrollIntoView({ block: &quot;start&quot; });
+  return true;
+}
+</code></pre>
+<p>The caller must ensure that rendering has finished.</p>
+</details>
+
+</article><article data-lang="en" data-tab="3" hidden><h1>Shiori — Development Log</h1>
+<p>2026-07-26 · Markdown Import &amp; Internal Links</p>
+<p>Today's work focused on turning imported Markdown in Shiori from merely
+readable text into connected documents that preserve their original
+navigation structure. The work began with tables, images, and links on
+the detail page, but the implementation revealed that a Markdown link
+can represent two fundamentally different relationships.</p>
+<p>The first relationship appears when Markdown is imported directly as
+Shiori log content. In this case, storing the original filename as
+<code>source_filename</code> makes it possible to resolve a <code>.md</code> link to another
+imported Shiori log. Supporting this required carrying <code>source_filename</code>
+through creation, updates, detail queries, and the database view, and
+adding <code>dbFindBySourceFilename()</code> to translate a filename into a log ID.</p>
+<p>The second relationship appears when several Markdown files belong to
+one log as attachments. The <code>GENERAL</code>, <code>JLPT</code>, and <code>JLPT-ANSWER</code>
+documents followed this model. They were not three separate logs; they
+were three attachment records under one log. As a result, looking only
+at <code>source_filename</code> could never reliably find those targets. This
+explained why links could work inside the Markdown viewer while the same
+link failed on the detail page.</p>
+<p>The solution was to separate link-resolution responsibilities. When
+<code>LogContentRenderer</code> receives a local <code>.md</code> link on the detail page, it
+first searches the current log's <code>attachments</code> for a matching filename.
+If a match exists, the renderer uses the attachment ID to open the
+Markdown viewer. If no attachment matches, it falls back to the existing
+<code>source_filename</code> resolver and searches for another Shiori log. This
+preserves the earlier implementation instead of discarding it and gives
+each resolver a clear purpose.</p>
+<p><code>MarkdownViewerPage</code> then handles navigation among Markdown attachments
+belonging to the same log. It extracts the filename from a relative
+link, normalizes it, compares it with <code>attachment.name</code>, and obtains the
+corresponding attachment ID. This allows navigation from <code>GENERAL.md</code> to
+<code>JLPT.md</code>, from the JLPT document to <code>JLPT-ANSWER.md</code>, and back again
+through valid React Router viewer paths instead of arbitrary
+browser-relative paths.</p>
+<p>Anchor navigation was added as another layer. For links such as
+<code>.md#anchor</code>, the viewer separates the target filename from the anchor.
+<code>rehype-slug</code> generates IDs for rendered Markdown headings, and after
+the destination document finishes rendering, <code>scrollIntoView()</code> moves
+the page to the intended section. The same mechanism also supports
+anchors that remain within the current Markdown document.</p>
+<p>The existing image-resolution approach was preserved. Relative image
+paths are matched against attachments belonging to the log, Supabase
+Storage generates Signed URLs, and the Markdown source is rewritten
+before rendering. This allows imported documents to keep local-style
+image references while Shiori serves the actual uploaded assets
+securely.</p>
+<p>The final design therefore distinguishes Markdown imported as log
+content from Markdown stored as an attachment, while presenting both
+through a coherent navigation experience. The important result was not
+merely fixing a broken link. The resolver responsibilities are now
+separated according to what a link actually represents. With this
+structure, additional Markdown document sets can be introduced later
+without rebuilding the navigation system from scratch.</p>
+<h3>Tip</h3>
+<p>For future Markdown features, decide first whether a local link
+represents another Shiori log or another attachment inside the current
+log. Keeping that distinction explicit will prevent the two resolution
+paths from becoming tangled.</p>
+<hr />
+<p>The source records contain no complete implementation or test results.</p>
+</article><article data-lang="ko" data-tab="0" hidden><h1>Shiori — 총정리</h1>
+<p>2026-07-26 · Markdown Import &amp; Internal Links</p>
+<h2>1. 리스트 형식</h2>
+<h3>목표</h3>
+<ul>
+<li>Markdown 파일을 시오리에 가져오면서 본문, 표, 링크, 이미지를
+정상적으로 표시한다.</li>
+<li>하나의 로그에 첨부된 여러 Markdown 파일이 상대 링크를 통해 서로
+이동할 수 있게 한다.</li>
+<li>Markdown을 로그 본문으로 가져온 경우와 첨부 Markdown으로 열람하는
+경우를 모두 지원한다.</li>
+</ul>
+<h3>오늘 진행한 작업</h3>
+<ul>
+<li><code>MarkdownImportButton</code>의 Markdown 가져오기 흐름을 확인했다.</li>
+<li>Markdown 파일과 관련 이미지를 함께 선택하고
+<code>importMarkdownAssets</code>에서 업로드하는 구조를 정리했다.</li>
+<li><code>LogEditor</code>에서 가져온 Markdown을 <code>content</code>에 반영하는 구조를
+확인했다.</li>
+<li>원본 Markdown 파일명을 보존하기 위해 <code>source_filename</code>을 추가했다.</li>
+<li><code>dbCreate</code>와 <code>dbUpdate</code>에 <code>source_filename</code> 저장 처리를 추가했다.</li>
+<li><code>SELECT_DETAIL</code>에 <code>source_filename</code>을 추가했다.</li>
+<li><code>shiori_items_v</code>에서도 <code>source_filename</code>을 조회할 수 있도록 View
+구조를 조정했다.</li>
+<li><code>dbFindBySourceFilename()</code>을 추가해 원본 파일명으로 다른 로그를 찾을
+수 있게 했다.</li>
+<li>Markdown 렌더링에 <code>react-markdown</code>, <code>remark-gfm</code>, <code>rehype-raw</code>,
+<code>rehype-slug</code>를 적용했다.</li>
+<li>GFM Markdown 표가 상세 화면에서 정상적으로 렌더링되도록 했다.</li>
+<li><code>.md</code> 상대 링크가 일반 브라우저 상대 URL로 처리되지 않도록 링크
+처리를 분리했다.</li>
+<li>상세페이지에서는 현재 로그의 <code>attachments</code>를 먼저 검색하도록 링크
+해석 순서를 변경했다.</li>
+<li>첨부파일에서 대상을 찾지 못했을 때 <code>source_filename</code> 기반 다른 로그
+검색으로 fallback하도록 했다.</li>
+<li><code>MarkdownViewerPage</code>가 현재 로그의 전체 첨부파일 목록을 유지하도록
+했다.</li>
+<li>링크 파일명과 <code>attachment.name</code>을 비교하여 다른 Markdown 첨부파일을
+찾도록 구현했다.</li>
+<li><code>GENERAL.md → JLPT.md → JLPT-ANSWER.md</code>와 같은 Markdown 첨부파일 간
+이동을 구현했다.</li>
+<li><code>.md#anchor</code> 링크를 지원하도록 파일명과 anchor를 분리했다.</li>
+<li>현재 Markdown 문서 안의 <code>#anchor</code> 링크도 처리하도록 했다.</li>
+<li><code>rehype-slug</code>를 사용해 Markdown heading에 anchor용 ID를 생성했다.</li>
+<li>Markdown의 로컬 이미지 경로를 첨부파일과 연결하고 Supabase Signed
+URL로 바꾸는 기존 기능을 유지했다.</li>
+<li>HTTP/HTTPS 외부 링크는 내부 Markdown 링크와 분리해 정상적인 외부
+링크로 처리했다.</li>
+<li>상세페이지에서 발생하던 <code>Markdown target not found</code>의 원인이
+상세페이지와 Viewer의 링크 해석 방식 차이임을 확인했다.</li>
+<li>최종적으로 상세페이지와 Markdown Viewer의 resolver 역할을 분리해
+전체 링크 흐름을 정상화했다.</li>
+</ul>
+<h3>최종 구조</h3>
+<pre><code class="language-text">LogDetailPage
+  ↓
+LogContentRenderer
+  ↓ .md 링크
+현재 Log의 attachments 우선 검색
+  ├─ 있음 → MarkdownViewerPage
+  └─ 없음 → source_filename으로 다른 Log 검색
+
+MarkdownViewerPage
+  ↓ .md 링크
+같은 Log의 attachments에서 파일명 검색
+  ↓
+다른 Markdown 첨부파일 열기
+  ↓
+#anchor가 있으면 해당 heading으로 이동
+</code></pre>
+<h3>팁</h3>
+<p><code>source_filename</code>과 <code>attachment.name</code>은 같은 기능이 아니다. 전자는
+Markdown 본문으로 가져온 다른 로그를 찾을 때 사용하고, 후자는 현재 로그
+안에 있는 Markdown 첨부파일을 찾을 때 사용하면 된다.</p>
+<h2>핵심 기술 정리</h2>
+<ul>
+<li><code>source_filename</code>: 본문으로 가져온 로그 검색 키.</li>
+<li><code>attachment.name</code>: 동일 로그 첨부파일 검색 키.</li>
+<li><code>remark-gfm</code>: 표 등 GFM 확장.</li>
+<li><code>rehype-raw</code>: 내장 HTML 파싱. 신뢰할 수 없는 입력에는 정화 처리를 검토한다.</li>
+<li><code>rehype-slug</code>: 제목 ID 생성.</li>
+</ul>
+<h2>향후 검토 후보</h2>
+<p>동일 파일명, 없는 앵커, URL 인코딩, 서명 URL 만료를 검증한다. 이는 추가 제안이다.</p>
+</article><article data-lang="ko" data-tab="1" hidden><h1>Shiori — 문제·답변</h1>
+<p>2026-07-26 · Markdown Import &amp; Internal Links</p>
+<h3>Q1. Markdown을 가져왔는데 링크가 정상적으로 열리지 않았던 이유는?</h3>
+<details>
+<summary>정답 및 해설</summary>
+
+<p>A. 상대 <code>.md</code> 링크를 브라우저가 일반 상대 URL로 해석했기 때문이다.
+존재하지 않는 React Router 경로로 이동한 뒤 catch-all 라우트에 걸려
+메인페이지로 돌아가는 현상이 발생했다.</p>
+</details>
+
+<h3>Q2. <code>source_filename</code>은 왜 추가했나?</h3>
+<details>
+<summary>정답 및 해설</summary>
+
+<p>A. 가져온 Markdown의 원본 파일명을 DB에 보존하고, 문서 안의 <code>.md</code> 링크를
+통해 같은 파일명에서 만들어진 다른 시오리 로그를 찾기 위해 추가했다.</p>
+</details>
+
+<h3>Q3. 그렇다면 <code>source_filename</code>만 사용하면 되지 않나?</h3>
+<details>
+<summary>정답 및 해설</summary>
+
+<p>A. 아니다. <code>GENERAL.md</code>, <code>JLPT.md</code>, <code>JLPT-ANSWER.md</code>가 하나의 로그에
+첨부된 구조에서는 각각 별도의 로그가 아니다. 따라서 이 경우에는
+<code>attachment.name</code>으로 찾아야 한다.</p>
+</details>
+
+<h3>Q4. 상세페이지에서 <code>Markdown target not found</code>가 발생한 이유는?</h3>
+<details>
+<summary>정답 및 해설</summary>
+
+<p>A. <code>LogContentRenderer</code>가 <code>.md</code> 링크를 클릭하자마자
+<code>dbFindBySourceFilename()</code>으로 다른 로그를 찾고 있었기 때문이다. 실제
+대상은 현재 로그의 첨부파일이어서 source filename 검색으로는 찾을 수
+없었다.</p>
+</details>
+
+<h3>Q5. 이 문제는 어떻게 해결했나?</h3>
+<details>
+<summary>정답 및 해설</summary>
+
+<p>A. 상세페이지에서는 먼저 현재 로그의 <code>attachments</code>에서 동일한 파일명을
+찾도록 했다. 찾으면
+<code>/logs/:logId/attachments/:attachmentId/markdown</code>으로 이동하고, 없을
+때만 <code>source_filename</code> 기반 로그 검색을 수행하도록 했다.</p>
+</details>
+
+<h3>Q6. <code>MarkdownViewerPage</code>의 역할은 무엇인가?</h3>
+<details>
+<summary>정답 및 해설</summary>
+
+<p>A. 같은 로그 안의 Markdown 첨부파일끼리 이동하는 역할이다. 상대 링크의
+파일명과 <code>attachment.name</code>을 비교하고 대상 <code>attachment.id</code>를 얻어
+Markdown Viewer 경로로 이동한다.</p>
+</details>
+
+<h3>Q7. <code>.md#anchor</code> 링크는 어떻게 처리했나?</h3>
+<details>
+<summary>정답 및 해설</summary>
+
+<p>A. 링크를 Markdown 파일 경로와 anchor로 분리한다. 대상 파일을 렌더링한
+뒤 <code>document.getElementById()</code>와 <code>scrollIntoView()</code>를 이용해 원하는
+heading으로 이동한다.</p>
+</details>
+
+<h3>Q8. <code>rehype-slug</code>는 왜 필요한가?</h3>
+<details>
+<summary>정답 및 해설</summary>
+
+<p>A. Markdown heading에 DOM <code>id</code>를 자동으로 만들어 <code>#anchor</code>가 실제
+heading 요소를 가리킬 수 있도록 하기 위해 사용했다.</p>
+</details>
+
+<h3>Q9. Markdown의 상대 이미지 경로는 어떻게 처리했나?</h3>
+<details>
+<summary>정답 및 해설</summary>
+
+<p>A. Markdown 및 HTML 이미지 경로에서 로컬 파일을 찾고 현재 로그의
+첨부파일과 연결했다. 이후 Supabase Storage Signed URL을 생성해 원래
+경로를 치환하는 방식을 유지했다.</p>
+</details>
+
+<h3>Q10. 최종 링크 검색 우선순위는 어떻게 되었나?</h3>
+<details>
+<summary>정답 및 해설</summary>
+
+<p>A. 상세페이지에서는 현재 로그의 첨부파일을 먼저 검색하고, 없으면
+<code>source_filename</code>으로 다른 로그를 검색한다. Markdown Viewer에서는 현재
+로그의 Markdown 첨부파일 검색을 기본으로 한다.</p>
+</details>
+
+<h3>팁</h3>
+<p>링크 문제를 디버깅할 때는 원본 <code>href</code>, 정규화한 파일명, 검색된
+<code>attachment.id</code>, 최종 <code>navigate()</code> 경로를 한 번에 콘솔에 출력하면 어느
+단계에서 실패했는지 빠르게 확인할 수 있다.</p>
+</article><article data-lang="ko" data-tab="2" hidden><h1>Shiori — 코딩테스트</h1>
+<p>2026-07-26 · Markdown Import &amp; Internal Links</p>
+<p>원본에는 전체 소스코드나 테스트 결과가 없다. 실습은 새로 작성한 복습용 예제이며 당시 구현 코드가 아니다.</p>
+<h2>01. 상대 링크를 파일명과 앵커로 분리하기</h2>
+<p>단순 로컬 상대경로의 마지막 경로 요소와 앵커를 반환한다.</p>
+<details>
+<summary>모범 답안</summary>
+
+<pre><code class="language-ts">function splitLink(href: string) {
+  const index = href.indexOf(&quot;#&quot;);
+  const path = index &lt; 0 ? href : href.slice(0, index);
+  const anchor = index &lt; 0 ? &quot;&quot; : href.slice(index + 1);
+  return { filename: path.split(&quot;/&quot;).pop() ?? &quot;&quot;, anchor };
+}
+console.assert(splitLink(&quot;./JLPT.md#grammar&quot;).filename === &quot;JLPT.md&quot;);
+console.assert(splitLink(&quot;#grammar&quot;).anchor === &quot;grammar&quot;);
+</code></pre>
+<p>앵커 전용 링크의 파일명은 빈 문자열이다. 외부 URL과 인코딩 처리는 실습 범위 밖이다.</p>
+</details>
+
+<h2>02. 첨부파일 우선 검색 구현하기</h2>
+<p>일치하는 첨부파일 ID를 먼저 반환하고 없으면 로그 검색을 호출한다.</p>
+<details>
+<summary>모범 답안</summary>
+
+<pre><code class="language-ts">type Attachment = { id: string; name: string };
+async function resolveLink(
+  filename: string, attachments: Attachment[],
+  findLog: (name: string) =&gt; Promise&lt;string | null&gt;,
+) {
+  const matches = attachments.filter(a =&gt; a.name === filename);
+  if (matches.length &gt; 1) throw new Error(&quot;AMBIGUOUS_TARGET&quot;);
+  if (matches.length === 1) return { kind: &quot;attachment&quot;, id: matches[0].id };
+  const id = await findLog(filename);
+  return id ? { kind: &quot;log&quot;, id } : null;
+}
+</code></pre>
+<p>첨부파일 검색과 DB 검색을 분리한다. 중복 이름은 추가 안전장치로 거부한다.</p>
+</details>
+
+<h2>03. 렌더링 후 제목으로 이동하기</h2>
+<p>렌더링 완료 후 ID를 검색하고 요소가 있을 때만 스크롤한다.</p>
+<details>
+<summary>모범 답안</summary>
+
+<pre><code class="language-ts">function scrollToHeading(anchor: string): boolean {
+  const heading = document.getElementById(anchor);
+  if (!heading) return false;
+  heading.scrollIntoView({ block: &quot;start&quot; });
+  return true;
+}
+</code></pre>
+<p>호출하는 쪽에서 렌더링 완료를 보장해야 한다.</p>
+</details>
+
+</article><article data-lang="ko" data-tab="3" hidden><h1>Shiori — 개발일지</h1>
+<p>2026-07-26 · Markdown Import &amp; Internal Links</p>
+<p>오늘 작업의 핵심은 시오리에 가져온 Markdown을 단순히 읽을 수 있는
+텍스트로 표시하는 수준을 넘어, 원래 문서가 가지고 있던 연결 구조까지
+유지하는 것이었다. 처음에는 상세페이지에서 Markdown 표와 이미지, 링크를
+정상적으로 표시하는 작업에서 시작했지만 구현을 진행하면서 Markdown의
+<code>.md</code> 링크가 서로 다른 두 종류의 대상을 가리킬 수 있다는 점이
+중요해졌다.</p>
+<p>첫 번째 경우는 Markdown 자체를 시오리 로그의 본문으로 가져오는 방식이다.
+이 경우 원본 파일명을 <code>source_filename</code>으로 저장하면 문서 안의 <code>.md</code>
+링크를 이용해 해당 파일에서 만들어진 다른 시오리 로그를 찾을 수 있다.
+이를 위해 <code>dbCreate</code>, <code>dbUpdate</code>, 상세 조회 SELECT, DB View에
+<code>source_filename</code>이 전달되도록 구조를 추가했고,
+<code>dbFindBySourceFilename()</code>을 통해 파일명에서 로그 ID를 찾을 수 있도록
+했다.</p>
+<p>두 번째 경우는 하나의 로그에 여러 Markdown 파일이 첨부되는 방식이다.
+이번에 사용한 <code>GENERAL</code>, <code>JLPT</code>, <code>JLPT-ANSWER</code> 문서가 바로 이 구조였다.
+세 문서는 서로 다른 로그가 아니라 하나의 로그가 가진 세 개의
+첨부파일이기 때문에 <code>source_filename</code>만 검색해서는 링크 대상을 찾을 수
+없었다. 첨부파일 Viewer에서는 링크가 정상적으로 작동하지만
+상세페이지에서는 <code>Markdown target not found</code>가 발생했던 이유도 바로 이
+차이였다.</p>
+<p>이를 해결하기 위해 링크 resolver의 책임을 명확하게 분리했다.
+상세페이지의 <code>LogContentRenderer</code>에서 <code>.md</code> 링크가 클릭되면 우선 현재
+로그의 <code>attachments</code>에서 동일한 파일명을 가진 첨부파일을 검색한다.
+대상이 존재하면 <code>attachment.id</code>를 사용해 Markdown Viewer로 이동한다.
+첨부파일에 대상이 없을 때만 기존의 <code>source_filename</code> resolver를 사용해
+다른 시오리 로그를 검색한다. 덕분에 이전에 만든 기능을 삭제하지 않으면서
+두 가지 Markdown 사용 방식을 동시에 지원할 수 있게 되었다.</p>
+<p><code>MarkdownViewerPage</code>는 같은 로그에 포함된 Markdown 첨부파일 사이의
+이동을 담당하도록 구성했다. 상대 링크에서 파일명을 추출하고 정규화한 뒤
+<code>attachment.name</code>과 비교해 대상 첨부파일을 찾는다. 이를 통해
+<code>GENERAL.md</code>에서 <code>JLPT.md</code>로 이동하고, 다시 <code>JLPT-ANSWER.md</code>로
+이동하거나 원래 문서로 돌아오는 흐름이 일반 상대 URL이 아니라 React
+Router의 정상적인 Markdown Viewer 경로를 통해 이루어지게 되었다.</p>
+<p>Anchor 이동도 함께 처리했다. <code>.md#anchor</code> 형태의 링크는 대상 파일과
+anchor를 분리하고, <code>rehype-slug</code>가 렌더링된 Markdown heading에 ID를
+생성하도록 했다. 목적지 Markdown이 로딩된 후 <code>scrollIntoView()</code>를 실행해
+원하는 heading으로 이동함으로써 단순한 파일 간 이동뿐 아니라 특정
+문단이나 설명 위치까지 연결할 수 있게 되었다. 현재 문서 내부에서
+사용하는 <code>#anchor</code> 역시 같은 원리로 처리했다.</p>
+<p>이미지 처리는 기존 구조를 유지했다. Markdown의 상대 이미지 경로를 현재
+로그의 첨부파일에서 찾고, Supabase Storage에서 Signed URL을 발급한 뒤
+렌더링 전에 Markdown의 이미지 경로를 교체한다. 따라서 원본 Markdown이
+로컬 파일 기준의 상대경로를 사용하더라도 시오리에서는 업로드된 이미지를
+정상적으로 표시할 수 있다.</p>
+<p>최종적으로 시오리의 Markdown 기능은 본문으로 가져온 Markdown과
+첨부파일로 보관된 Markdown을 구분하면서도 사용자 입장에서는 자연스럽게
+연결된 문서처럼 사용할 수 있는 구조가 되었다. 이번 작업에서 중요한 것은
+단순히 링크 오류 하나를 수정한 것이 아니라, 링크가 무엇을 가리키는지에
+따라 resolver의 책임을 분리한 점이다. 이 구조를 유지한다면 앞으로 더
+많은 Markdown 문서 세트가 추가되더라도 기존 기능을 크게 변경하지 않고
+확장할 수 있다.</p>
+<h3>팁</h3>
+<p>앞으로 Markdown 관련 기능을 추가할 때는 먼저 해당 링크가 다른 시오리
+로그를 가리키는지, 아니면 현재 로그의 첨부파일을 가리키는지를 구분하는
+것이 좋다. 이 기준을 유지하면 두 resolver가 다시 뒤섞이는 문제를 예방할
+수 있다.</p>
+<hr />
+<p>원본에는 전체 소스코드나 테스트 결과가 없다.</p>
+</article></main><script>const labels={"ja": ["総まとめ", "問題・解説", "コーディングテスト", "開発日誌"], "en": ["Summary", "QnA", "Coding Test", "Development Log"], "ko": ["총정리", "문제·답변", "코딩테스트", "개발일지"]};let lang='ko',tab=0;function render(){document.documentElement.lang=lang;document.querySelectorAll('[data-l]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.l===lang));document.querySelector('#tabs').replaceChildren(...labels[lang].map((s,i)=>{const b=document.createElement('button');b.textContent=s;b.setAttribute('aria-pressed',i===tab);b.onclick=()=>{tab=i;render()};return b}));document.querySelectorAll('article').forEach(a=>a.hidden=a.dataset.lang!==lang||Number(a.dataset.tab)!==tab)}document.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{lang=b.dataset.l;render()});render();</script></html>

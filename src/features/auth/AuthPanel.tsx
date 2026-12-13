@@ -1,4 +1,4 @@
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import { useSession } from "@/features/auth/useSession";
 import { buildNext } from "@/lib/authRedirect";
 import { startGoogleLogin, logout } from "@/lib/authActions";
@@ -14,6 +14,14 @@ type Props = {
   showHint?: boolean; // "작성/댓글은 로그인 필요" 같은 힌트 표시 여부
 };
 
+function getErrorMessage(error: unknown): string {
+  if (typeof error === "object" && error !== null && "message" in error) {
+    return String(error.message ?? error);
+  }
+
+  return String(error);
+}
+
 export default function AuthPanel({
   next,
   mode = "card",
@@ -22,15 +30,14 @@ export default function AuthPanel({
   const { t } = useI18n();
   const { isAuthed, user } = useSession();
   const location = useLocation();
-  const nav = useNavigate();
 
   const computedNext = next ?? buildNext(location.pathname, location.search);
 
   async function handleLogin() {
     try {
       await startGoogleLogin(computedNext);
-    } catch (e: any) {
-      toast(String(e?.message ?? e), "error");
+    } catch (e: unknown) {
+      toast(getErrorMessage(e), "error");
     }
   }
 
@@ -38,8 +45,8 @@ export default function AuthPanel({
     try {
       await logout();
       toast(t("common.auth.loggedOut"), "success");
-    } catch (e: any) {
-      toast(String(e?.message ?? e), "error");
+    } catch (e: unknown) {
+      toast(getErrorMessage(e), "error");
     }
   }
 

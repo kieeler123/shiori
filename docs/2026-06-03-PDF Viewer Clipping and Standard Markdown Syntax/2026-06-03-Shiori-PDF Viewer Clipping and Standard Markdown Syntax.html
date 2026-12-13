@@ -1,0 +1,442 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shiori · 2026-06-03</title><style>*{box-sizing:border-box}body{margin:0;background:#0c1422;color:#e6edf6;font:16px/1.85 system-ui,sans-serif}header{padding:48px max(5vw,24px);background:linear-gradient(120deg,#192e49,#102030);border-bottom:1px solid #34465d}header h1{font-size:clamp(28px,5vw,48px);line-height:1.2;margin:12px 0}header p{color:#a9c4dc;margin:0}nav{position:sticky;top:0;z-index:2;background:#101b2c;padding:12px max(3vw,12px);border-bottom:1px solid #34465d;display:flex;flex-wrap:wrap;gap:10px;justify-content:center}button{font:inherit;font-size:14px;color:#d9e7f4;background:#20324b;border:1px solid #415773;border-radius:8px;padding:8px 13px;cursor:pointer}button[aria-pressed=true]{background:#a9d8ed;color:#102030;font-weight:700}main{max-width:1050px;margin:auto;padding:24px 16px 64px}article{padding:clamp(18px,4vw,44px);background:#142238;border:1px solid #34465d;border-radius:18px}h1,h2,h3{line-height:1.45}h2{color:#a9d8ed;border-bottom:1px solid #34465d;padding-bottom:12px}h3{color:#d0e6f5;margin-top:30px}pre{background:#09111e;padding:18px;border-radius:10px;overflow:auto;line-height:1.55}code{font-family:Consolas,monospace;color:#b5e3d4}details{border:1px solid #405773;border-radius:10px;padding:12px 16px;margin:12px 0}summary{cursor:pointer;color:#a9d8ed}table{border-collapse:collapse;width:100%;display:block;overflow:auto}td,th{padding:10px;border:1px solid #405773}hr{border:0;border-top:1px solid #34465d}li{margin:5px 0}[hidden]{display:none!important}footer{text-align:center;color:#9bb0c7;padding:20px}</style></head><body><header><p>SHIORI / DEVELOPER ARCHIVE / 2026.06.03</p><h1>PDF Viewer &amp; Markdown</h1><p>CSS · Rendering · Debugging</p></header><nav><button data-language="ja">日本語</button><button data-language="en">English</button><button data-language="ko">한국어</button><button data-section="0"></button><button data-section="1"></button><button data-section="2"></button><button data-section="3"></button></nav><main><article data-lang="ja" data-tab="0" lang="ja" hidden><h2>総まとめ</h2><h1>2026-06-03 — PDF Viewer の表示切れと Markdown 標準記法</h1>
+<h2>総まとめ</h2>
+<h2>PDF の表示切れを解消し、Markdown 記録の互換性を改善する。</h2>
+<h2>実施した作業</h2>
+<ul>
+<li>PDF Viewer の表示切れ問題を確認した</li>
+<li>overflow-hidden が原因の一つであることを発見した</li>
+<li>PDF コンテナの幅計算方式を分析した</li>
+<li>Shiori の PDF Viewer を修正した</li>
+<li>Markdown 標準記法の重要性を確認した</li>
+<li>既存の記録管理方法について検討した</li>
+</ul>
+<h3>問題の現象</h3>
+<ul>
+<li>Shiori の PDF Viewer で PDF の一部が切れて表示された。</li>
+<li>デスクトップとモバイルの両方で発生した。</li>
+<li>PDF ファイル自体は正常に生成されていた。</li>
+</ul>
+<h3>最初に考えた原因</h3>
+<ul>
+<li>Markdown から PDF への変換処理</li>
+<li>PDF 生成ライブラリの問題</li>
+<li>PDF ファイルの破損</li>
+</ul>
+<h3>デバッグの過程</h3>
+<ol>
+<li>PDF の元ファイルを確認した。</li>
+<li>PDF 自体は正常に表示されることを確認した。</li>
+<li>Shiori の PDF Viewer でのみ問題が発生することを確認した。</li>
+<li>PDF レンダリングコンポーネントを調査した。</li>
+<li><code>overflow-hidden</code> の設定を発見した。</li>
+<li>PDF ページ幅の計算方法を確認した。</li>
+<li><code>window.innerWidth</code> を基準に計算していることを確認した。</li>
+<li>実際のコンテナ幅との不一致の可能性を確認した。</li>
+</ol>
+<h3>実際の原因</h3>
+<ul>
+<li>PDF 自体には問題がなかった。</li>
+<li>PDF Viewer の CSS 設定とレイアウト計算が原因だった。</li>
+<li><code>overflow-hidden</code> によって一部が切り取られていた。</li>
+<li>ページ幅計算がコンテナサイズを正しく反映していなかった。</li>
+</ul>
+<h3>解決方法</h3>
+<ul>
+<li><code>overflow-hidden</code> を削除</li>
+<li><code>overflow-x-auto</code> を適用</li>
+<li>PDF ページを中央配置</li>
+<li>コンテナ基準の幅計算を検討</li>
+</ul>
+<h3>結果</h3>
+<ul>
+<li>PDF の切れ問題が解決した。</li>
+<li>デスクトップとモバイルの両方で正常に表示された。</li>
+</ul>
+<h3>学んだこと</h3>
+<ul>
+<li>PDF の問題が必ずしも PDF 生成処理にあるとは限らない。</li>
+<li>レンダリング層とレイアウトも確認する必要がある。</li>
+<li><code>overflow-hidden</code> は UI バグの原因になりやすい。</li>
+</ul>
+<h2>技術補足（復習用）</h2>
+<p><code>overflow-hidden</code> ははみ出した内容を隠す。<code>overflow-x-auto</code> は必要に応じて横スクロールを可能にする。<code>window.innerWidth</code> はビューポートの幅であり、親要素の幅とは限らない。<code>●</code> は文字であり、標準 Markdown の <code>-</code> はリスト構文である。</p>
+<h2>結果と今後の課題</h2>
+<p>既存文書を段階的に標準 Markdown へ移行する。</p>
+<p>原本には具体的な変更ファイル名、実装コード、計測値は記載されていない。コンテナ基準の幅計算は検討段階であり、実装済みとは扱わない。</p>
+<hr />
+<p>出典：添付された2026-06-03のリスト、面接、エラー記録、回顧（計8ファイル）。</p>
+</article><article data-lang="ja" data-tab="1" lang="ja" hidden><h2>問題・解説</h2><h3>Q1. 今日何を開発しましたか？</h3><details><summary>解答・解説</summary><p>PDF Viewer の表示切れを調査し、CSS とレイアウトを修正した。Markdown 標準記法も検討した。</p></details><h3>Q2. 元の PDF が正常であることをどう確認しましたか？</h3><details><summary>解答・解説</summary><p>Viewer の外部で直接開いて確認した。</p></details><h3>Q3. overflow-hidden とは？</h3><details><summary>解答・解説</summary><p>要素の領域を超えたコンテンツを非表示にする。</p></details><h3>Q4. overflow-x-auto を使用した理由は？</h3><details><summary>解答・解説</summary><p>横幅が不足する場合にスクロールを可能にするため。</p></details><h3>Q5. window.innerWidth とは？</h3><details><summary>解答・解説</summary><p>ブラウザのビューポートの横幅である。</p></details><h3>Q6. window.innerWidth だけでは何が問題ですか？</h3><details><summary>解答・解説</summary><p>サイドバーや親コンテナの実際の幅が反映されない場合がある。</p></details><h3>Q7. clientWidth とは？</h3><details><summary>解答・解説</summary><p>パディングを含み、境界線と縦スクロールバーを除く要素の内側の幅である。</p></details><h3>Q8. ResizeObserver とは？</h3><details><summary>解答・解説</summary><p>要素のサイズ変更を監視する API である。当日の実装は確認されておらず、追加学習の対象である。</p></details><h3>Q9. PDF 生成とレンダリングの違いは？</h3><details><summary>解答・解説</summary><p>生成はファイルを作成し、レンダリングは既存のファイルを画面に表示する。</p></details><h3>Q10. Markdown 標準記法を使う理由は？</h3><details><summary>解答・解説</summary><p>パーサーが文書構造を認識しやすくなる。ただし、すべての変換問題を解決するわけではない。</p></details><h3>Q11. UI の問題を調査する順序は？</h3><details><summary>解答・解説</summary><p>再現 → 元データ → 環境 → レンダリング → CSS と幅の計算 → 修正後の確認。</p></details><h3>Q12. 最も重要な学びは？</h3><details><summary>解答・解説</summary><p>データ生成と表示処理を分けて原因を特定することである。</p></details></article><article data-lang="ja" data-tab="2" lang="ja" hidden><h2>コーディングテスト</h2><h1>2026-06-03 — PDF Viewer の表示切れと Markdown 標準記法</h1>
+<h2>コーディングテスト</h2>
+<p>以下は当日の記録に基づく新規の復習課題であり、当日に実装・実行したコードではない。</p>
+<h3>1. 横方向の表示切れを防ぐ CSS を作成する。</h3>
+<details><summary>解答・解説</summary><p><strong>解答・解説:</strong> 横スクロール領域と中央配置用の内側要素を分ける。</p>
+<pre><code class="language-css">.pdf-scroll { overflow-x: auto; min-width: 0; }
+.pdf-page { width: max-content; margin-inline: auto; }
+</code></pre>
+</details><h3>2. コンテナ幅からページ幅を求める関数を作成する。余白は合計32pxとし、負の幅を0にする。</h3>
+<details><summary>解答・解説</summary><p><strong>解答・解説:</strong> 実際の要素の clientWidth を使用する。動的な更新には ResizeObserver を検討する。</p>
+<pre><code class="language-ts">function pageWidth(containerWidth: number): number {
+  return Math.max(0, containerWidth - 32);
+}
+</code></pre>
+</details><h3>3. 標準 Markdown のリストに書き換える。</h3>
+<details><summary>解答・解説</summary><p><strong>解答・解説:</strong> 行頭のハイフンと空白を使用する。</p>
+<pre><code class="language-markdown">- PDF Viewer
+- Markdown
+</code></pre>
+<p>確認例：幅 800px → 768px、幅 20px → 0px。横長のページは左端からスクロールできることを確認する。</p>
+<hr />
+<p>出典：添付された2026-06-03のリスト、面接、エラー記録、回顧（計8ファイル）。</p>
+</details></article><article data-lang="ja" data-tab="3" lang="ja" hidden><h2>開発日誌</h2><h1>2026-06-03 — PDF Viewer の表示切れと Markdown 標準記法</h1>
+<h2>開発日誌</h2>
+<h3>問題の現象</h3>
+<ul>
+<li>Shiori の PDF Viewer で PDF の一部が切れて表示された。</li>
+<li>デスクトップとモバイルの両方で発生した。</li>
+<li>PDF ファイル自体は正常に生成されていた。</li>
+</ul>
+<h3>最初に考えた原因</h3>
+<ul>
+<li>Markdown から PDF への変換処理</li>
+<li>PDF 生成ライブラリの問題</li>
+<li>PDF ファイルの破損</li>
+</ul>
+<h3>デバッグの過程</h3>
+<ol>
+<li>PDF の元ファイルを確認した。</li>
+<li>PDF 自体は正常に表示されることを確認した。</li>
+<li>Shiori の PDF Viewer でのみ問題が発生することを確認した。</li>
+<li>PDF レンダリングコンポーネントを調査した。</li>
+<li><code>overflow-hidden</code> の設定を発見した。</li>
+<li>PDF ページ幅の計算方法を確認した。</li>
+<li><code>window.innerWidth</code> を基準に計算していることを確認した。</li>
+<li>実際のコンテナ幅との不一致の可能性を確認した。</li>
+</ol>
+<h3>実際の原因</h3>
+<ul>
+<li>PDF 自体には問題がなかった。</li>
+<li>PDF Viewer の CSS 設定とレイアウト計算が原因だった。</li>
+<li><code>overflow-hidden</code> によって一部が切り取られていた。</li>
+<li>ページ幅計算がコンテナサイズを正しく反映していなかった。</li>
+</ul>
+<h3>解決方法</h3>
+<ul>
+<li><code>overflow-hidden</code> を削除</li>
+<li><code>overflow-x-auto</code> を適用</li>
+<li>PDF ページを中央配置</li>
+<li>コンテナ基準の幅計算を検討</li>
+</ul>
+<h3>結果</h3>
+<ul>
+<li>PDF の切れ問題が解決した。</li>
+<li>デスクトップとモバイルの両方で正常に表示された。</li>
+</ul>
+<h3>学んだこと</h3>
+<ul>
+<li>PDF の問題が必ずしも PDF 生成処理にあるとは限らない。</li>
+<li>レンダリング層とレイアウトも確認する必要がある。</li>
+<li><code>overflow-hidden</code> は UI バグの原因になりやすい。</li>
+</ul>
+<h2>回顧</h2>
+<p>今日は Shiori の PDF Viewer で発生していた表示切れ問題を分析した。最初は PDF 生成の問題だと思っていたが、実際には PDF Viewer のレンダリング方式と CSS 設定が主な原因の一つだった。特に <code>overflow-hidden</code> とページ幅の計算方法が影響していた。</p>
+<p>また、Markdown 標準記法の重要性を改めて確認した。これまでは <code>●</code> 記号をよく使用していたが、PDF 変換時に予期しない問題が発生する可能性があることが分かった。今後は Markdown 標準記法を優先して使用する予定である。</p>
+<h2>結果と今後の課題</h2>
+<p>既存文書を段階的に標準 Markdown へ移行する。</p>
+<p>原本には具体的な変更ファイル名、実装コード、計測値は記載されていない。コンテナ基準の幅計算は検討段階であり、実装済みとは扱わない。</p>
+<hr />
+<p>出典：添付された2026-06-03のリスト、面接、エラー記録、回顧（計8ファイル）。</p>
+</article><article data-lang="en" data-tab="0" lang="en" hidden><h2>Summary</h2><h1>2026-06-03 — PDF Viewer clipping and standard Markdown</h1>
+<h2>Summary</h2>
+<h2>Resolve PDF clipping and improve the compatibility of Markdown records.</h2>
+<h2>Work performed</h2>
+<ul>
+<li>Investigated the PDF Viewer clipping issue</li>
+<li>Identified overflow-hidden as one of the causes</li>
+<li>Analyzed PDF container width calculation</li>
+<li>Fixed the Shiori PDF Viewer</li>
+<li>Confirmed the importance of standard Markdown syntax</li>
+<li>Considered how to manage existing records</li>
+</ul>
+<h3>Problem</h3>
+<ul>
+<li>Part of the PDF content was clipped in the Shiori PDF Viewer.</li>
+<li>The issue occurred on both desktop and mobile devices.</li>
+<li>The original PDF file was generated correctly.</li>
+</ul>
+<h3>Initial Assumptions</h3>
+<ul>
+<li>Markdown-to-PDF conversion issue</li>
+<li>PDF generation library issue</li>
+<li>Corrupted PDF file</li>
+</ul>
+<h3>Debugging Process</h3>
+<ol>
+<li>Checked the original PDF file.</li>
+<li>Confirmed that the PDF itself rendered correctly.</li>
+<li>Verified that the issue only occurred in the Shiori PDF Viewer.</li>
+<li>Investigated the PDF rendering component.</li>
+<li>Found the <code>overflow-hidden</code> setting.</li>
+<li>Reviewed the page width calculation logic.</li>
+<li>Confirmed that width was calculated using <code>window.innerWidth</code>.</li>
+<li>Identified a possible mismatch between container width and PDF width.</li>
+</ol>
+<h3>Root Cause</h3>
+<ul>
+<li>The PDF file itself was not the problem.</li>
+<li>The issue was caused by the PDF Viewer layout and CSS configuration.</li>
+<li><code>overflow-hidden</code> clipped part of the rendered content.</li>
+<li>The width calculation did not accurately reflect the actual container size.</li>
+</ul>
+<h3>Solution</h3>
+<ul>
+<li>Removed <code>overflow-hidden</code></li>
+<li>Applied <code>overflow-x-auto</code></li>
+<li>Centered the PDF page</li>
+<li>Reviewed container-based width calculation</li>
+</ul>
+<h3>Result</h3>
+<ul>
+<li>The clipping issue was resolved.</li>
+<li>The PDF displayed correctly on both desktop and mobile devices.</li>
+</ul>
+<h3>Lessons Learned</h3>
+<ul>
+<li>PDF-related issues are not always caused by PDF generation.</li>
+<li>Rendering layers and layout calculations should also be investigated.</li>
+<li><code>overflow-hidden</code> can easily cause UI rendering bugs.</li>
+</ul>
+<h2>Technical notes (review)</h2>
+<p><code>overflow-hidden</code> hides overflowing content. <code>overflow-x-auto</code> allows horizontal scrolling when necessary. <code>window.innerWidth</code> measures the viewport, not necessarily the parent element. <code>●</code> is a character, whereas <code>-</code> is standard Markdown list syntax.</p>
+<h2>Results and next steps</h2>
+<p>Gradually migrate existing documents to standard Markdown.</p>
+<p>The original records do not identify changed source files, implementation code or measurements. Container-based width calculation was reviewed, not confirmed as implemented.</p>
+<hr />
+<p>Sources: eight attached June 3, 2026 list, interview, error and reflection records.</p>
+</article><article data-lang="en" data-tab="1" lang="en" hidden><h2>Questions & answers</h2><h3>Q1. What did you develop today?</h3><details><summary>Answer & explanation</summary><p>Investigated PDF clipping, corrected CSS and layout, and reviewed standard Markdown syntax.</p></details><h3>Q2. How did you verify the original PDF?</h3><details><summary>Answer & explanation</summary><p>Opened it directly outside the Viewer and confirmed correct display.</p></details><h3>Q3. What is overflow-hidden?</h3><details><summary>Answer & explanation</summary><p>It hides content extending beyond an element’s boundaries.</p></details><h3>Q4. Why use overflow-x-auto?</h3><details><summary>Answer & explanation</summary><p>To enable horizontal scrolling when space is insufficient.</p></details><h3>Q5. What is window.innerWidth?</h3><details><summary>Answer & explanation</summary><p>The width of the browser viewport.</p></details><h3>Q6. Why is window.innerWidth alone insufficient?</h3><details><summary>Answer & explanation</summary><p>It may not reflect sidebars or actual parent container dimensions.</p></details><h3>Q7. What is clientWidth?</h3><details><summary>Answer & explanation</summary><p>The inner element width including padding but excluding borders and vertical scrollbars.</p></details><h3>Q8. What is ResizeObserver?</h3><details><summary>Answer & explanation</summary><p>An API that observes element size changes. Its implementation was not confirmed in this session; it is an additional study topic.</p></details><h3>Q9. How do PDF generation and rendering differ?</h3><details><summary>Answer & explanation</summary><p>Generation creates a file; rendering displays an existing file.</p></details><h3>Q10. Why use standard Markdown syntax?</h3><details><summary>Answer & explanation</summary><p>It helps parsers recognize document structure, but does not solve every conversion issue.</p></details><h3>Q11. How should UI issues be investigated?</h3><details><summary>Answer & explanation</summary><p>Reproduce, verify source data, identify environments, inspect rendering, CSS and sizing, then verify the fix.</p></details><h3>Q12. What was the key lesson?</h3><details><summary>Answer & explanation</summary><p>Separate data generation from the display layer when debugging.</p></details></article><article data-lang="en" data-tab="2" lang="en" hidden><h2>Coding test</h2><h1>2026-06-03 — PDF Viewer clipping and standard Markdown</h1>
+<h2>Coding test</h2>
+<p>These are newly authored review exercises based on the session, not code implemented or executed on that date.</p>
+<h3>1. Write CSS to avoid horizontal clipping.</h3>
+<details><summary>Answer & explanation</summary><p><strong>Answer and explanation:</strong> Separate the horizontal scrolling region from the inner centering element.</p>
+<pre><code class="language-css">.pdf-scroll { overflow-x: auto; min-width: 0; }
+.pdf-page { width: max-content; margin-inline: auto; }
+</code></pre>
+</details><h3>2. Calculate page width from container width, allowing 32px total padding and clamping negative results to zero.</h3>
+<details><summary>Answer & explanation</summary><p><strong>Answer and explanation:</strong> Use the actual element clientWidth. Consider ResizeObserver for dynamic updates.</p>
+<pre><code class="language-ts">function pageWidth(containerWidth: number): number {
+  return Math.max(0, containerWidth - 32);
+}
+</code></pre>
+</details><h3>3. Rewrite a list using standard Markdown syntax.</h3>
+<details><summary>Answer & explanation</summary><p><strong>Answer and explanation:</strong> Use a hyphen followed by a space at the start of each item.</p>
+<pre><code class="language-markdown">- PDF Viewer
+- Markdown
+</code></pre>
+<p>Example checks: 800px → 768px; 20px → 0px. Verify that an oversized page can be scrolled from its left edge.</p>
+<hr />
+<p>Sources: eight attached June 3, 2026 list, interview, error and reflection records.</p>
+</details></article><article data-lang="en" data-tab="3" lang="en" hidden><h2>Development log</h2><h1>2026-06-03 — PDF Viewer clipping and standard Markdown</h1>
+<h2>Development log</h2>
+<h3>Problem</h3>
+<ul>
+<li>Part of the PDF content was clipped in the Shiori PDF Viewer.</li>
+<li>The issue occurred on both desktop and mobile devices.</li>
+<li>The original PDF file was generated correctly.</li>
+</ul>
+<h3>Initial Assumptions</h3>
+<ul>
+<li>Markdown-to-PDF conversion issue</li>
+<li>PDF generation library issue</li>
+<li>Corrupted PDF file</li>
+</ul>
+<h3>Debugging Process</h3>
+<ol>
+<li>Checked the original PDF file.</li>
+<li>Confirmed that the PDF itself rendered correctly.</li>
+<li>Verified that the issue only occurred in the Shiori PDF Viewer.</li>
+<li>Investigated the PDF rendering component.</li>
+<li>Found the <code>overflow-hidden</code> setting.</li>
+<li>Reviewed the page width calculation logic.</li>
+<li>Confirmed that width was calculated using <code>window.innerWidth</code>.</li>
+<li>Identified a possible mismatch between container width and PDF width.</li>
+</ol>
+<h3>Root Cause</h3>
+<ul>
+<li>The PDF file itself was not the problem.</li>
+<li>The issue was caused by the PDF Viewer layout and CSS configuration.</li>
+<li><code>overflow-hidden</code> clipped part of the rendered content.</li>
+<li>The width calculation did not accurately reflect the actual container size.</li>
+</ul>
+<h3>Solution</h3>
+<ul>
+<li>Removed <code>overflow-hidden</code></li>
+<li>Applied <code>overflow-x-auto</code></li>
+<li>Centered the PDF page</li>
+<li>Reviewed container-based width calculation</li>
+</ul>
+<h3>Result</h3>
+<ul>
+<li>The clipping issue was resolved.</li>
+<li>The PDF displayed correctly on both desktop and mobile devices.</li>
+</ul>
+<h3>Lessons Learned</h3>
+<ul>
+<li>PDF-related issues are not always caused by PDF generation.</li>
+<li>Rendering layers and layout calculations should also be investigated.</li>
+<li><code>overflow-hidden</code> can easily cause UI rendering bugs.</li>
+</ul>
+<h2>Reflection</h2>
+<p>Today I analyzed a clipping issue in the Shiori PDF Viewer. At first, I thought the problem was related to PDF generation, but it turned out that the rendering behavior of the PDF Viewer and certain CSS settings were major contributing factors. In particular, <code>overflow-hidden</code> and page width calculations played an important role.</p>
+<p>I also reaffirmed the importance of using standard Markdown syntax. Until now, I often used the <code>●</code> symbol for lists, but I learned that it can cause unexpected issues during PDF conversion. Going forward, I plan to prioritize standard Markdown formatting.</p>
+<h2>Results and next steps</h2>
+<p>Gradually migrate existing documents to standard Markdown.</p>
+<p>The original records do not identify changed source files, implementation code or measurements. Container-based width calculation was reviewed, not confirmed as implemented.</p>
+<hr />
+<p>Sources: eight attached June 3, 2026 list, interview, error and reflection records.</p>
+</article><article data-lang="ko" data-tab="0" lang="ko" hidden><h2>총정리</h2><h1>2026-06-03 — PDF Viewer 잘림과 Markdown 표준 문법</h1>
+<h2>총정리</h2>
+<h2>PDF 잘림을 해결하고 Markdown 기록의 호환성을 개선한다.</h2>
+<h2>실제 수행 작업</h2>
+<ul>
+<li>PDF Viewer 잘림 문제 확인</li>
+<li>overflow-hidden이 원인 중 하나임을 발견</li>
+<li>PDF 컨테이너 너비 계산 방식 분석</li>
+<li>Shiori PDF Viewer 수정</li>
+<li>Markdown 표준 문법 중요성 확인</li>
+<li>기존 기록 관리 방법 고민</li>
+</ul>
+<h3>문제 현상</h3>
+<ul>
+<li>Shiori PDF Viewer에서 PDF 일부 내용이 잘려 보였다.</li>
+<li>데스크톱과 모바일에서 동일하게 발생했다.</li>
+<li>PDF 원본 파일은 정상적으로 생성되었다.</li>
+</ul>
+<h3>처음 예상한 원인</h3>
+<ul>
+<li>Markdown → PDF 변환 과정의 문제</li>
+<li>PDF 생성 라이브러리 문제</li>
+<li>PDF 파일 자체 손상</li>
+</ul>
+<h3>디버깅 과정</h3>
+<ol>
+<li>PDF 원본 파일을 직접 확인했다.</li>
+<li>PDF 자체는 정상적으로 표시되는 것을 확인했다.</li>
+<li>Shiori PDF Viewer에서만 문제가 발생하는 것을 확인했다.</li>
+<li>PDF 렌더링 컴포넌트를 조사했다.</li>
+<li><code>overflow-hidden</code> 설정을 발견했다.</li>
+<li>PDF 페이지 너비 계산 방식을 확인했다.</li>
+<li><code>window.innerWidth</code> 기준으로 폭을 계산하고 있음을 확인했다.</li>
+<li>실제 컨테이너 너비와 PDF 너비가 일치하지 않을 가능성을 확인했다.</li>
+</ol>
+<h3>실제 원인</h3>
+<ul>
+<li>PDF 자체의 문제가 아니었다.</li>
+<li>PDF Viewer의 CSS 설정과 레이아웃 계산 방식이 원인이었다.</li>
+<li><code>overflow-hidden</code>으로 인해 일부 영역이 잘렸다.</li>
+<li>페이지 너비 계산이 실제 컨테이너 크기를 반영하지 못했다.</li>
+</ul>
+<h3>해결 방법</h3>
+<ul>
+<li><code>overflow-hidden</code> 제거</li>
+<li><code>overflow-x-auto</code> 적용</li>
+<li>PDF 페이지를 중앙 정렬</li>
+<li>컨테이너 기준 너비 계산 방식 검토</li>
+</ul>
+<h3>결과</h3>
+<ul>
+<li>PDF 잘림 현상이 해결되었다.</li>
+<li>데스크톱과 모바일 모두 정상적으로 표시되었다.</li>
+</ul>
+<h3>배운 점</h3>
+<ul>
+<li>PDF 문제라고 해서 반드시 PDF 생성 과정이 원인은 아니다.</li>
+<li>렌더링 계층과 레이아웃도 반드시 확인해야 한다.</li>
+<li><code>overflow-hidden</code>은 UI 버그의 주요 원인이 될 수 있다.</li>
+</ul>
+<h2>기술 보충 (복습용)</h2>
+<p><code>overflow-hidden</code>은 넘치는 내용을 숨긴다. <code>overflow-x-auto</code>는 필요할 때 가로 스크롤을 허용한다. <code>window.innerWidth</code>는 뷰포트 너비이며 부모 요소 너비와 같다고 볼 수 없다. <code>●</code>는 문자이고 <code>-</code>는 표준 Markdown 목록 문법이다.</p>
+<h2>결과 및 다음 과제</h2>
+<p>기존 문서를 점진적으로 표준 Markdown 형식으로 전환한다.</p>
+<p>원본에는 구체적인 변경 파일명, 구현 코드, 측정값이 없다. 컨테이너 기준 너비 계산은 검토 단계이며 구현 완료로 기록하지 않는다.</p>
+<hr />
+<p>출처: 첨부된 2026-06-03 리스트, 면접, 오류 기록, 회고 총 8개 파일.</p>
+</article><article data-lang="ko" data-tab="1" lang="ko" hidden><h2>문제·답변</h2><h3>Q1. 오늘 무엇을 개발했는가?</h3><details><summary>정답 및 해설</summary><p>PDF Viewer의 잘림 문제를 조사하고 CSS와 레이아웃을 수정했다. Markdown 표준 문법도 검토했다.</p></details><h3>Q2. PDF 원본이 정상임을 어떻게 확인했는가?</h3><details><summary>정답 및 해설</summary><p>Viewer 외부에서 직접 열어 정상 표시를 확인했다.</p></details><h3>Q3. overflow-hidden이란?</h3><details><summary>정답 및 해설</summary><p>요소의 영역을 넘는 콘텐츠를 숨긴다.</p></details><h3>Q4. overflow-x-auto를 사용한 이유는?</h3><details><summary>정답 및 해설</summary><p>가로 공간이 부족할 때 스크롤을 허용하기 위해서다.</p></details><h3>Q5. window.innerWidth란?</h3><details><summary>정답 및 해설</summary><p>브라우저 뷰포트의 가로 너비이다.</p></details><h3>Q6. window.innerWidth만 사용하면 어떤 문제가 생기는가?</h3><details><summary>정답 및 해설</summary><p>사이드바와 부모 컨테이너의 실제 너비가 반영되지 않을 수 있다.</p></details><h3>Q7. clientWidth란?</h3><details><summary>정답 및 해설</summary><p>패딩을 포함하고 테두리와 세로 스크롤바를 제외한 요소의 내부 너비이다.</p></details><h3>Q8. ResizeObserver란?</h3><details><summary>정답 및 해설</summary><p>요소의 크기 변경을 감시하는 API이다. 이번 작업에서 구현 완료가 확인되지 않은 추가 학습 주제이다.</p></details><h3>Q9. PDF 생성과 렌더링의 차이는?</h3><details><summary>정답 및 해설</summary><p>생성은 파일을 만들고 렌더링은 기존 파일을 화면에 표시한다.</p></details><h3>Q10. Markdown 표준 문법을 사용하는 이유는?</h3><details><summary>정답 및 해설</summary><p>파서가 목록 등 문서 구조를 인식하기 쉽다. 모든 변환 문제를 해결하는 것은 아니다.</p></details><h3>Q11. UI 오류 조사 순서는?</h3><details><summary>정답 및 해설</summary><p>재현 → 원본 확인 → 환경 확인 → 렌더링 → CSS 및 크기 계산 → 수정 후 검증.</p></details><h3>Q12. 가장 중요한 학습 내용은?</h3><details><summary>정답 및 해설</summary><p>데이터 생성과 표시 계층을 분리하여 원인을 찾는 것이다.</p></details></article><article data-lang="ko" data-tab="2" lang="ko" hidden><h2>코딩테스트</h2><h1>2026-06-03 — PDF Viewer 잘림과 Markdown 표준 문법</h1>
+<h2>코딩테스트</h2>
+<p>아래는 당시 기록을 바탕으로 새로 작성한 복습 문제이며, 당시 구현하거나 실행한 코드는 아니다.</p>
+<h3>1. 가로 잘림을 방지하는 CSS를 작성한다.</h3>
+<details><summary>정답 및 해설</summary><p><strong>정답 및 해설:</strong> 가로 스크롤 영역과 중앙 정렬용 내부 요소를 분리한다.</p>
+<pre><code class="language-css">.pdf-scroll { overflow-x: auto; min-width: 0; }
+.pdf-page { width: max-content; margin-inline: auto; }
+</code></pre>
+</details><h3>2. 컨테이너 너비에서 전체 여백 32px을 빼고 음수는 0으로 제한하는 함수를 작성한다.</h3>
+<details><summary>정답 및 해설</summary><p><strong>정답 및 해설:</strong> 실제 요소의 clientWidth를 사용한다. 동적 갱신에는 ResizeObserver를 검토한다.</p>
+<pre><code class="language-ts">function pageWidth(containerWidth: number): number {
+  return Math.max(0, containerWidth - 32);
+}
+</code></pre>
+</details><h3>3. 표준 Markdown 목록으로 변환한다.</h3>
+<details><summary>정답 및 해설</summary><p><strong>정답 및 해설:</strong> 항목 시작에 하이픈과 공백을 사용한다.</p>
+<pre><code class="language-markdown">- PDF Viewer
+- Markdown
+</code></pre>
+<p>확인 예시: 800px → 768px, 20px → 0px. 넓은 페이지의 왼쪽 끝부터 스크롤할 수 있는지 확인한다.</p>
+<hr />
+<p>출처: 첨부된 2026-06-03 리스트, 면접, 오류 기록, 회고 총 8개 파일.</p>
+</details></article><article data-lang="ko" data-tab="3" lang="ko" hidden><h2>개발일지</h2><h1>2026-06-03 — PDF Viewer 잘림과 Markdown 표준 문법</h1>
+<h2>개발일지</h2>
+<h3>문제 현상</h3>
+<ul>
+<li>Shiori PDF Viewer에서 PDF 일부 내용이 잘려 보였다.</li>
+<li>데스크톱과 모바일에서 동일하게 발생했다.</li>
+<li>PDF 원본 파일은 정상적으로 생성되었다.</li>
+</ul>
+<h3>처음 예상한 원인</h3>
+<ul>
+<li>Markdown → PDF 변환 과정의 문제</li>
+<li>PDF 생성 라이브러리 문제</li>
+<li>PDF 파일 자체 손상</li>
+</ul>
+<h3>디버깅 과정</h3>
+<ol>
+<li>PDF 원본 파일을 직접 확인했다.</li>
+<li>PDF 자체는 정상적으로 표시되는 것을 확인했다.</li>
+<li>Shiori PDF Viewer에서만 문제가 발생하는 것을 확인했다.</li>
+<li>PDF 렌더링 컴포넌트를 조사했다.</li>
+<li><code>overflow-hidden</code> 설정을 발견했다.</li>
+<li>PDF 페이지 너비 계산 방식을 확인했다.</li>
+<li><code>window.innerWidth</code> 기준으로 폭을 계산하고 있음을 확인했다.</li>
+<li>실제 컨테이너 너비와 PDF 너비가 일치하지 않을 가능성을 확인했다.</li>
+</ol>
+<h3>실제 원인</h3>
+<ul>
+<li>PDF 자체의 문제가 아니었다.</li>
+<li>PDF Viewer의 CSS 설정과 레이아웃 계산 방식이 원인이었다.</li>
+<li><code>overflow-hidden</code>으로 인해 일부 영역이 잘렸다.</li>
+<li>페이지 너비 계산이 실제 컨테이너 크기를 반영하지 못했다.</li>
+</ul>
+<h3>해결 방법</h3>
+<ul>
+<li><code>overflow-hidden</code> 제거</li>
+<li><code>overflow-x-auto</code> 적용</li>
+<li>PDF 페이지를 중앙 정렬</li>
+<li>컨테이너 기준 너비 계산 방식 검토</li>
+</ul>
+<h3>결과</h3>
+<ul>
+<li>PDF 잘림 현상이 해결되었다.</li>
+<li>데스크톱과 모바일 모두 정상적으로 표시되었다.</li>
+</ul>
+<h3>배운 점</h3>
+<ul>
+<li>PDF 문제라고 해서 반드시 PDF 생성 과정이 원인은 아니다.</li>
+<li>렌더링 계층과 레이아웃도 반드시 확인해야 한다.</li>
+<li><code>overflow-hidden</code>은 UI 버그의 주요 원인이 될 수 있다.</li>
+</ul>
+<h2>회고</h2>
+<p>오늘은 Shiori의 PDF Viewer에서 발생하는 잘림 문제를 분석했다. 처음에는 PDF 생성 과정의 문제라고 생각했지만, 실제로는 PDF Viewer의 렌더링 방식과 CSS 설정이 주요 원인 중 하나였다. 특히 <code>overflow-hidden</code> 설정과 페이지 너비 계산 방식이 영향을 주고 있었다.</p>
+<p>또한 Markdown 표준 문법의 중요성을 다시 확인했다. 지금까지는 <code>●</code> 기호를 자주 사용했지만, PDF 변환 과정에서 예상치 못한 문제가 발생할 수 있다는 점을 알게 되었다. 앞으로는 Markdown 표준 문법을 우선적으로 사용할 계획이다.</p>
+<h2>결과 및 다음 과제</h2>
+<p>기존 문서를 점진적으로 표준 Markdown 형식으로 전환한다.</p>
+<p>원본에는 구체적인 변경 파일명, 구현 코드, 측정값이 없다. 컨테이너 기준 너비 계산은 검토 단계이며 구현 완료로 기록하지 않는다.</p>
+<hr />
+<p>출처: 첨부된 2026-06-03 리스트, 면접, 오류 기록, 회고 총 8개 파일.</p>
+</article></main><footer>SHIORI · 2026-06-03</footer><script>const labels={"ja": ["総まとめ", "問題・解説", "コーディングテスト", "開発日誌", "解答・解説"], "en": ["Summary", "Questions & answers", "Coding test", "Development log", "Answer & explanation"], "ko": ["총정리", "문제·답변", "코딩테스트", "개발일지", "정답 및 해설"]};let lang='ko',tab=0;function render(){document.documentElement.lang=lang;document.querySelectorAll('article').forEach(a=>a.hidden=a.dataset.lang!==lang||Number(a.dataset.tab)!==tab);document.querySelectorAll('[data-language]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.language===lang));document.querySelectorAll('[data-section]').forEach(b=>{b.textContent=labels[lang][Number(b.dataset.section)];b.setAttribute('aria-pressed',Number(b.dataset.section)===tab)});}document.querySelectorAll('[data-language]').forEach(b=>b.onclick=()=>{lang=b.dataset.language;render()});document.querySelectorAll('[data-section]').forEach(b=>b.onclick=()=>{tab=Number(b.dataset.section);render();window.scrollTo(0,0)});render();</script></body></html>

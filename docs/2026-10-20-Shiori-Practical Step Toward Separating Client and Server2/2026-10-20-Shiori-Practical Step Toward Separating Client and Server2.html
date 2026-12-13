@@ -1,0 +1,718 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shiori 2026-10-20</title><style>*{box-sizing:border-box}body{margin:0;background:#0c1422;color:#e6edf6;font:16px/1.75 system-ui,sans-serif}main,header{max-width:1050px;margin:auto;padding:24px}header{position:sticky;top:0;background:#0c1422f5;border-bottom:1px solid #34465d;z-index:2}small{color:#a9c4dc;letter-spacing:.1em}h1{font-size:clamp(22px,4vw,34px);line-height:1.3}h2,h3{color:#a9d8ed}nav{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}button{background:#20324b;color:#e6edf6;border:1px solid #34465d;border-radius:8px;padding:8px 14px;cursor:pointer}button[aria-pressed=true]{background:#a9d8ed;color:#102030}article{background:#142238;padding:clamp(14px,4vw,36px);border-radius:16px;overflow-wrap:anywhere}pre{background:#090f1a;padding:16px;overflow:auto;border-radius:8px;white-space:pre}code{color:#a9d8ed}details{border:1px solid #34465d;padding:12px;margin:12px 0;border-radius:8px}summary{cursor:pointer;color:#a9d8ed}table{border-collapse:collapse;width:100%}td,th{border:1px solid #34465d;padding:8px;text-align:left}[hidden]{display:none!important}</style><header><small>SHIORI / DEVELOPER ARCHIVE / 2026.10.20</small><h1>Permanent Deletion · Reference Check</h1><nav id="langs"><button data-l="ja">日本語</button><button data-l="en">English</button><button data-l="ko">한국어</button></nav><nav id="tabs"></nav></header><main><article data-lang="en" data-tab="0" hidden><h1>Shiori Permanent Deletion Development Notes — List</h1>
+<h2>Objective</h2>
+<ul>
+<li>Safely delete trashed posts while preserving browser-local attachments shared by other posts.</li>
+</ul>
+<h2>Authentication and retrieval</h2>
+<ul>
+<li>Resolved PowerShell INVALID_TOKEN errors by using a Supabase user Access Token from the authenticated browser session.</li>
+</ul>
+<h2>Verified results</h2>
+<ul>
+<li>Job status: WAITING_ATTACHMENTS. Four local attachments (three Markdown files and one PNG) passed reference-check API calls; all returned referenced: false. Zero completed attachments and no last error.</li>
+</ul>
+<h2>Remaining tasks</h2>
+<ul>
+<li>Verify referenced: true for a shared file; audit RLS and trashed-post visibility; address TOCTOU races; test browser file operations, result reporting, finalization, recovery, and integration.</li>
+</ul>
+<h2>IDs</h2>
+<ul>
+<li>Post ID: <code>0ef6ee09-9309-4ce8-bb8f-153141d5159b</code></li>
+<li>Job ID: <code>c6632a29-af2a-45c9-a55c-78744ab1a2ce</code></li>
+</ul>
+<p><strong>Note:</strong> No actual file or post deletion has been performed.</p>
+<h2>Verification flow</h2>
+<p>Authenticate → retrieve job → check references → stop before deletion.</p>
+<table>
+<thead>
+<tr>
+  <th>Check</th>
+  <th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>INVALID_TOKEN</td>
+  <td>Resolved</td>
+</tr>
+<tr>
+  <td>Job</td>
+  <td><code>WAITING_ATTACHMENTS</code></td>
+</tr>
+<tr>
+  <td>Markdown / PNG</td>
+  <td>3 / 1</td>
+</tr>
+<tr>
+  <td>Reference checks</td>
+  <td>4 / 4 (<code>false</code>)</td>
+</tr>
+<tr>
+  <td>Completed</td>
+  <td>0 / 4</td>
+</tr>
+<tr>
+  <td>Actual deletion</td>
+  <td>Not executed</td>
+</tr>
+</tbody>
+</table>
+<h2>Technical study notes</h2>
+<p>Study additions below are proposals, not historical implementation or executed tests.</p>
+<ul>
+<li><strong>What does false mean?</strong> It means no reference was found by that check, not that deletion is safe.</li>
+<li><strong>Why test true?</strong> A shared fixture must demonstrate that the positive branch preserves the file.</li>
+<li><strong>What is RLS?</strong> Row-level security restricts visible rows; an invisible reference can cause a false negative.</li>
+<li><strong>Why include trashed posts?</strong> They may be restored and still need their attachments.</li>
+<li><strong>What is TOCTOU?</strong> A new reference may appear between checking and deleting; a coordinated reservation or lock design is needed.</li>
+<li><strong>Why use a user access token?</strong> It represents the authenticated user; never publish the token or substitute a service-role secret.</li>
+<li><strong>Does a successful HTTP call prove file deletion?</strong> No. Reference lookup, physical deletion and result reporting are separate operations.</li>
+<li><strong>What if browser permission is denied?</strong> Keep the operation incomplete and surface the error; do not report deletion success.</li>
+<li><strong>Why make retries idempotent?</strong> A repeated request should not duplicate completion records or damage another file.</li>
+<li><strong>When should finalization be allowed?</strong> Only after trusted completion evidence for every expected attachment and a fresh state check; this was not verified that day.</li>
+</ul>
+</article><article data-lang="en" data-tab="1" hidden><h1>Shiori Permanent Deletion Development Notes — Q&amp;A</h1>
+<h3>Q1. Objective?</h3>
+<details><summary>Answer</summary><p>Safely delete trashed posts while preserving browser-local attachments shared by other posts.</p>
+</details><h3>Q2. Authentication and retrieval?</h3>
+<details><summary>Answer</summary><p>Resolved PowerShell INVALID_TOKEN errors by using a Supabase user Access Token from the authenticated browser session.</p>
+</details><h3>Q3. Verified results?</h3>
+<details><summary>Answer</summary><p>Job status: WAITING_ATTACHMENTS. Four local attachments (three Markdown files and one PNG) passed reference-check API calls; all returned referenced: false. Zero completed attachments and no last error.</p>
+</details><h3>Q4. Remaining tasks?</h3>
+<details><summary>Answer</summary><p>Verify referenced: true for a shared file; audit RLS and trashed-post visibility; address TOCTOU races; test browser file operations, result reporting, finalization, recovery, and integration.</p>
+</details><h3>Q5. Was deletion completed?</h3>
+<details><summary>Answer</summary><p>No actual file or post deletion has been performed.</p>
+</details><h2>IDs</h2>
+<ul>
+<li>Post ID: <code>0ef6ee09-9309-4ce8-bb8f-153141d5159b</code></li>
+<li>Job ID: <code>c6632a29-af2a-45c9-a55c-78744ab1a2ce</code></li>
+</ul>
+<h2>Additional study questions</h2>
+<p>Study additions below are proposals, not historical implementation or executed tests.</p>
+<h3>Q06. What does false mean?</h3>
+<details><summary>Answer</summary><p>It means no reference was found by that check, not that deletion is safe.</p>
+</details><h3>Q07. Why test true?</h3>
+<details><summary>Answer</summary><p>A shared fixture must demonstrate that the positive branch preserves the file.</p>
+</details><h3>Q08. What is RLS?</h3>
+<details><summary>Answer</summary><p>Row-level security restricts visible rows; an invisible reference can cause a false negative.</p>
+</details><h3>Q09. Why include trashed posts?</h3>
+<details><summary>Answer</summary><p>They may be restored and still need their attachments.</p>
+</details><h3>Q10. What is TOCTOU?</h3>
+<details><summary>Answer</summary><p>A new reference may appear between checking and deleting; a coordinated reservation or lock design is needed.</p>
+</details><h3>Q11. Why use a user access token?</h3>
+<details><summary>Answer</summary><p>It represents the authenticated user; never publish the token or substitute a service-role secret.</p>
+</details><h3>Q12. Does a successful HTTP call prove file deletion?</h3>
+<details><summary>Answer</summary><p>No. Reference lookup, physical deletion and result reporting are separate operations.</p>
+</details><h3>Q13. What if browser permission is denied?</h3>
+<details><summary>Answer</summary><p>Keep the operation incomplete and surface the error; do not report deletion success.</p>
+</details><h3>Q14. Why make retries idempotent?</h3>
+<details><summary>Answer</summary><p>A repeated request should not duplicate completion records or damage another file.</p>
+</details><h3>Q15. When should finalization be allowed?</h3>
+<details><summary>Answer</summary><p>Only after trusted completion evidence for every expected attachment and a fresh state check; this was not verified that day.</p>
+</details></article><article data-lang="en" data-tab="2" hidden><h1>Permanent deletion: reference-check verification — Coding tests</h1>
+<p>Study additions below are proposals, not historical implementation or executed tests.</p>
+<p>Use mock data only. No exercise accesses files or a live API. A false result is not permission to delete.</p>
+<h2>01. Validate reference response</h2>
+<p>Complete the function to satisfy the example; handle invalid or ambiguous inputs conservatively.</p>
+<pre><code class="language-ts">function parseReference(value: unknown): boolean {
+  // TODO
+  throw new Error(&quot;TODO&quot;);
+}
+</code></pre>
+<pre><code class="language-ts">parseReference({referenced:false}) === false; // malformed input throws
+</code></pre>
+<details><summary>Solution</summary><pre><code class="language-ts">function parseReference(value: unknown): boolean {
+  if (typeof value !== &quot;object&quot; || value === null || !(&quot;referenced&quot; in value) || typeof value.referenced !== &quot;boolean&quot;) throw new Error(&quot;Invalid response&quot;);
+  return value.referenced;
+}
+</code></pre>
+<p>It means no reference was found by that check, not that deletion is safe.</p>
+</details><h2>02. Classify without deleting</h2>
+<p>Complete the function to satisfy the example; handle invalid or ambiguous inputs conservatively.</p>
+<pre><code class="language-ts">function classify(ref: boolean | null) { /* TODO */ }
+</code></pre>
+<pre><code class="language-ts">classify(false) === &quot;REVIEW&quot;; classify(null) === &quot;BLOCK&quot;;
+</code></pre>
+<details><summary>Solution</summary><pre><code class="language-ts">function classify(ref: boolean | null) {
+  return ref === true ? &quot;PRESERVE&quot; : ref === false ? &quot;REVIEW&quot; : &quot;BLOCK&quot;;
+}
+</code></pre>
+<p>It means no reference was found by that check, not that deletion is safe.</p>
+</details><h2>03. Find shared paths in fixtures</h2>
+<p>Complete the function to satisfy the example; handle invalid or ambiguous inputs conservatively.</p>
+<pre><code class="language-ts">type Post = { id: string; paths: string[] };
+function shared(posts: Post[], target: string, path: string): boolean { /* TODO */ return false; }
+</code></pre>
+<pre><code class="language-ts">shared([{id:&quot;a&quot;,paths:[&quot;x&quot;]},{id:&quot;b&quot;,paths:[&quot;x&quot;]}],&quot;a&quot;,&quot;x&quot;) === true;
+</code></pre>
+<details><summary>Solution</summary><pre><code class="language-ts">type Post = { id: string; paths: string[] };
+function shared(posts: Post[], target: string, path: string): boolean {
+  return posts.some(p =&gt; p.id !== target &amp;&amp; p.paths.includes(path));
+}
+</code></pre>
+<p>A shared fixture must demonstrate that the positive branch preserves the file.</p>
+</details><h2>04. Check completion IDs</h2>
+<p>Complete the function to satisfy the example; handle invalid or ambiguous inputs conservatively.</p>
+<pre><code class="language-ts">function complete(expected: string[], done: string[]): boolean { /* TODO */ return false; }
+</code></pre>
+<pre><code class="language-ts">complete([&quot;a&quot;,&quot;b&quot;],[&quot;a&quot;,&quot;a&quot;]) === false;
+</code></pre>
+<details><summary>Solution</summary><pre><code class="language-ts">function complete(expected: string[], done: string[]): boolean {
+  const e = new Set(expected), d = new Set(done);
+  return e.size === expected.length &amp;&amp; d.size === done.length &amp;&amp; e.size === d.size &amp;&amp; [...e].every(id =&gt; d.has(id));
+}
+</code></pre>
+<p>Only after trusted completion evidence for every expected attachment and a fresh state check; this was not verified that day.</p>
+</details><h2>05. Summarize lookup outcomes</h2>
+<p>Complete the function to satisfy the example; handle invalid or ambiguous inputs conservatively.</p>
+<pre><code class="language-ts">function summarize(values: (boolean|null)[]) { /* TODO */ }
+</code></pre>
+<pre><code class="language-ts">summarize([false,false,false,false]); // {shared:0,unreferenced:4,errors:0}
+</code></pre>
+<details><summary>Solution</summary><pre><code class="language-ts">function summarize(values: (boolean|null)[]) {
+  return { shared: values.filter(v=&gt;v===true).length, unreferenced: values.filter(v=&gt;v===false).length, errors: values.filter(v=&gt;v===null).length };
+}
+</code></pre>
+<p>No. Reference lookup, physical deletion and result reporting are separate operations.</p>
+</details></article><article data-lang="en" data-tab="3" hidden><h1>Shiori Permanent Deletion Development Notes — Essay</h1>
+<p>Safely delete trashed posts while preserving browser-local attachments shared by other posts.</p>
+<p>Resolved PowerShell INVALID_TOKEN errors by using a Supabase user Access Token from the authenticated browser session.</p>
+<p>Job status: WAITING_ATTACHMENTS. Four local attachments (three Markdown files and one PNG) passed reference-check API calls; all returned referenced: false. Zero completed attachments and no last error.</p>
+<p>Verify referenced: true for a shared file; audit RLS and trashed-post visibility; address TOCTOU races; test browser file operations, result reporting, finalization, recovery, and integration.</p>
+<p>No actual file or post deletion has been performed.</p>
+<h2>Reference IDs</h2>
+<ul>
+<li>Post ID: <code>0ef6ee09-9309-4ce8-bb8f-153141d5159b</code></li>
+<li>Job ID: <code>c6632a29-af2a-45c9-a55c-78744ab1a2ce</code></li>
+</ul>
+<h2>Verification checkpoint</h2>
+<p>Authenticate → retrieve job → check references → stop before deletion.</p>
+<table>
+<thead>
+<tr>
+  <th>Check</th>
+  <th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>INVALID_TOKEN</td>
+  <td>Resolved</td>
+</tr>
+<tr>
+  <td>Job</td>
+  <td><code>WAITING_ATTACHMENTS</code></td>
+</tr>
+<tr>
+  <td>Markdown / PNG</td>
+  <td>3 / 1</td>
+</tr>
+<tr>
+  <td>Reference checks</td>
+  <td>4 / 4 (<code>false</code>)</td>
+</tr>
+<tr>
+  <td>Completed</td>
+  <td>0 / 4</td>
+</tr>
+<tr>
+  <td>Actual deletion</td>
+  <td>Not executed</td>
+</tr>
+</tbody>
+</table>
+<h2>Technical study notes</h2>
+<p>Study additions below are proposals, not historical implementation or executed tests.</p>
+<ul>
+<li><strong>What does false mean?</strong> It means no reference was found by that check, not that deletion is safe.</li>
+<li><strong>Why test true?</strong> A shared fixture must demonstrate that the positive branch preserves the file.</li>
+<li><strong>What is RLS?</strong> Row-level security restricts visible rows; an invisible reference can cause a false negative.</li>
+<li><strong>Why include trashed posts?</strong> They may be restored and still need their attachments.</li>
+<li><strong>What is TOCTOU?</strong> A new reference may appear between checking and deleting; a coordinated reservation or lock design is needed.</li>
+<li><strong>Why use a user access token?</strong> It represents the authenticated user; never publish the token or substitute a service-role secret.</li>
+<li><strong>Does a successful HTTP call prove file deletion?</strong> No. Reference lookup, physical deletion and result reporting are separate operations.</li>
+<li><strong>What if browser permission is denied?</strong> Keep the operation incomplete and surface the error; do not report deletion success.</li>
+<li><strong>Why make retries idempotent?</strong> A repeated request should not duplicate completion records or damage another file.</li>
+<li><strong>When should finalization be allowed?</strong> Only after trusted completion evidence for every expected attachment and a fresh state check; this was not verified that day.</li>
+</ul>
+<h2>Next session</h2>
+<p>Test shared fixtures without deletion, audit visibility, design race protection, then verify browser operations, reporting, finalization and recovery.</p>
+</article><article data-lang="ja" data-tab="0" hidden><h1>Shiori完全削除の開発記録 — List</h1>
+<h2>開発目標</h2>
+<ul>
+<li>ゴミ箱内の投稿を安全に完全削除し、他の投稿が共有するローカル添付ファイルは保護する。</li>
+</ul>
+<h2>認証と状態取得</h2>
+<ul>
+<li>ブラウザのログインセッションからSupabase Access Tokenを取得し、PowerShellのINVALID_TOKENエラーを解決した。</li>
+</ul>
+<h2>検証結果</h2>
+<ul>
+<li>ジョブ状態はWAITING_ATTACHMENTS。ローカル添付ファイル4件（Markdown 3件、PNG 1件）の参照確認APIがすべて成功し、結果はreferenced: false。処理済み0件、エラーなし。</li>
+</ul>
+<h2>今後の課題</h2>
+<ul>
+<li>共有ファイルでのreferenced: true確認、RLSとゴミ箱内投稿の可視性、TOCTOU競合状態、ブラウザでのファイル処理、結果報告、最終削除、復旧と統合テスト。</li>
+</ul>
+<h2>IDs</h2>
+<ul>
+<li>Post ID: <code>0ef6ee09-9309-4ce8-bb8f-153141d5159b</code></li>
+<li>Job ID: <code>c6632a29-af2a-45c9-a55c-78744ab1a2ce</code></li>
+</ul>
+<p><strong>Note:</strong> 実際のファイル削除や投稿の最終削除は実施していない。</p>
+<h2>検証の流れ</h2>
+<p>認証 → ジョブ取得 → 参照確認 → 削除前に停止。</p>
+<table>
+<thead>
+<tr>
+  <th>確認</th>
+  <th>結果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>INVALID_TOKEN</td>
+  <td>解決</td>
+</tr>
+<tr>
+  <td>Job</td>
+  <td><code>WAITING_ATTACHMENTS</code></td>
+</tr>
+<tr>
+  <td>Markdown / PNG</td>
+  <td>3 / 1</td>
+</tr>
+<tr>
+  <td>Reference checks</td>
+  <td>4 / 4 (<code>false</code>)</td>
+</tr>
+<tr>
+  <td>Completed</td>
+  <td>0 / 4</td>
+</tr>
+<tr>
+  <td>Actual deletion</td>
+  <td>未実行</td>
+</tr>
+</tbody>
+</table>
+<h2>技術学習メモ</h2>
+<p>以下の学習補足は提案であり、当日の実装や実行済みテストではない。</p>
+<ul>
+<li><strong>false は何を意味するか？</strong> その検査で参照が見つからなかっただけで、安全な削除を保証しない。</li>
+<li><strong>true の検証が必要な理由は？</strong> 共有テストデータで参照ありの分岐がファイルを保護することを確認する。</li>
+<li><strong>RLS とは？</strong> 行レベルセキュリティ。参照行が見えなければ偽陰性が起こり得る。</li>
+<li><strong>ゴミ箱内の投稿も調べる理由は？</strong> 復元される可能性があり、添付ファイルが必要だから。</li>
+<li><strong>TOCTOU とは？</strong> 確認と削除の間に新しい参照が生じる競合。予約やロックの協調設計が必要。</li>
+<li><strong>ユーザーの Access Token を使う理由は？</strong> 認証済みユーザーを表す。トークンを公開せず、サービスロールの秘密鍵で代用しない。</li>
+<li><strong>HTTP 成功はファイル削除の証明か？</strong> いいえ。参照確認、物理削除、結果報告は別の操作である。</li>
+<li><strong>ブラウザーの権限が拒否されたら？</strong> 未完了のままエラーを通知し、削除成功を報告しない。</li>
+<li><strong>再試行を冪等にする理由は？</strong> 再送で完了記録を重複させたり別のファイルを壊したりしないため。</li>
+<li><strong>最終削除を許可する条件は？</strong> 全添付の信頼できる処理結果と最新状態の確認が必要。当日は未検証。</li>
+</ul>
+</article><article data-lang="ja" data-tab="1" hidden><h1>Shiori完全削除の開発記録 — Q&amp;A</h1>
+<h3>Q1. 開発目標?</h3>
+<details><summary>回答</summary><p>ゴミ箱内の投稿を安全に完全削除し、他の投稿が共有するローカル添付ファイルは保護する。</p>
+</details><h3>Q2. 認証と状態取得?</h3>
+<details><summary>回答</summary><p>ブラウザのログインセッションからSupabase Access Tokenを取得し、PowerShellのINVALID_TOKENエラーを解決した。</p>
+</details><h3>Q3. 検証結果?</h3>
+<details><summary>回答</summary><p>ジョブ状態はWAITING_ATTACHMENTS。ローカル添付ファイル4件（Markdown 3件、PNG 1件）の参照確認APIがすべて成功し、結果はreferenced: false。処理済み0件、エラーなし。</p>
+</details><h3>Q4. 今後の課題?</h3>
+<details><summary>回答</summary><p>共有ファイルでのreferenced: true確認、RLSとゴミ箱内投稿の可視性、TOCTOU競合状態、ブラウザでのファイル処理、結果報告、最終削除、復旧と統合テスト。</p>
+</details><h3>Q5. 削除は完了したか？</h3>
+<details><summary>回答</summary><p>実際のファイル削除や投稿の最終削除は実施していない。</p>
+</details><h2>IDs</h2>
+<ul>
+<li>Post ID: <code>0ef6ee09-9309-4ce8-bb8f-153141d5159b</code></li>
+<li>Job ID: <code>c6632a29-af2a-45c9-a55c-78744ab1a2ce</code></li>
+</ul>
+<h2>追加学習問題</h2>
+<p>以下の学習補足は提案であり、当日の実装や実行済みテストではない。</p>
+<h3>Q06. false は何を意味するか？</h3>
+<details><summary>回答</summary><p>その検査で参照が見つからなかっただけで、安全な削除を保証しない。</p>
+</details><h3>Q07. true の検証が必要な理由は？</h3>
+<details><summary>回答</summary><p>共有テストデータで参照ありの分岐がファイルを保護することを確認する。</p>
+</details><h3>Q08. RLS とは？</h3>
+<details><summary>回答</summary><p>行レベルセキュリティ。参照行が見えなければ偽陰性が起こり得る。</p>
+</details><h3>Q09. ゴミ箱内の投稿も調べる理由は？</h3>
+<details><summary>回答</summary><p>復元される可能性があり、添付ファイルが必要だから。</p>
+</details><h3>Q10. TOCTOU とは？</h3>
+<details><summary>回答</summary><p>確認と削除の間に新しい参照が生じる競合。予約やロックの協調設計が必要。</p>
+</details><h3>Q11. ユーザーの Access Token を使う理由は？</h3>
+<details><summary>回答</summary><p>認証済みユーザーを表す。トークンを公開せず、サービスロールの秘密鍵で代用しない。</p>
+</details><h3>Q12. HTTP 成功はファイル削除の証明か？</h3>
+<details><summary>回答</summary><p>いいえ。参照確認、物理削除、結果報告は別の操作である。</p>
+</details><h3>Q13. ブラウザーの権限が拒否されたら？</h3>
+<details><summary>回答</summary><p>未完了のままエラーを通知し、削除成功を報告しない。</p>
+</details><h3>Q14. 再試行を冪等にする理由は？</h3>
+<details><summary>回答</summary><p>再送で完了記録を重複させたり別のファイルを壊したりしないため。</p>
+</details><h3>Q15. 最終削除を許可する条件は？</h3>
+<details><summary>回答</summary><p>全添付の信頼できる処理結果と最新状態の確認が必要。当日は未検証。</p>
+</details></article><article data-lang="ja" data-tab="2" hidden><h1>完全削除：参照確認の検証 — コーディングテスト</h1>
+<p>以下の学習補足は提案であり、当日の実装や実行済みテストではない。</p>
+<p>モックデータのみ使用する。実ファイルや API にアクセスしない。false は削除許可ではない。</p>
+<h2>01. 参照応答の検証</h2>
+<p>例を満たす関数を完成させ、不正・不明な入力は保守的に扱う。</p>
+<pre><code class="language-ts">function parseReference(value: unknown): boolean {
+  // TODO
+  throw new Error(&quot;TODO&quot;);
+}
+</code></pre>
+<pre><code class="language-ts">parseReference({referenced:false}) === false; // malformed input throws
+</code></pre>
+<details><summary>解答</summary><pre><code class="language-ts">function parseReference(value: unknown): boolean {
+  if (typeof value !== &quot;object&quot; || value === null || !(&quot;referenced&quot; in value) || typeof value.referenced !== &quot;boolean&quot;) throw new Error(&quot;Invalid response&quot;);
+  return value.referenced;
+}
+</code></pre>
+<p>その検査で参照が見つからなかっただけで、安全な削除を保証しない。</p>
+</details><h2>02. 削除せずに分類</h2>
+<p>例を満たす関数を完成させ、不正・不明な入力は保守的に扱う。</p>
+<pre><code class="language-ts">function classify(ref: boolean | null) { /* TODO */ }
+</code></pre>
+<pre><code class="language-ts">classify(false) === &quot;REVIEW&quot;; classify(null) === &quot;BLOCK&quot;;
+</code></pre>
+<details><summary>解答</summary><pre><code class="language-ts">function classify(ref: boolean | null) {
+  return ref === true ? &quot;PRESERVE&quot; : ref === false ? &quot;REVIEW&quot; : &quot;BLOCK&quot;;
+}
+</code></pre>
+<p>その検査で参照が見つからなかっただけで、安全な削除を保証しない。</p>
+</details><h2>03. テストデータの共有パス検索</h2>
+<p>例を満たす関数を完成させ、不正・不明な入力は保守的に扱う。</p>
+<pre><code class="language-ts">type Post = { id: string; paths: string[] };
+function shared(posts: Post[], target: string, path: string): boolean { /* TODO */ return false; }
+</code></pre>
+<pre><code class="language-ts">shared([{id:&quot;a&quot;,paths:[&quot;x&quot;]},{id:&quot;b&quot;,paths:[&quot;x&quot;]}],&quot;a&quot;,&quot;x&quot;) === true;
+</code></pre>
+<details><summary>解答</summary><pre><code class="language-ts">type Post = { id: string; paths: string[] };
+function shared(posts: Post[], target: string, path: string): boolean {
+  return posts.some(p =&gt; p.id !== target &amp;&amp; p.paths.includes(path));
+}
+</code></pre>
+<p>共有テストデータで参照ありの分岐がファイルを保護することを確認する。</p>
+</details><h2>04. 完了 ID の照合</h2>
+<p>例を満たす関数を完成させ、不正・不明な入力は保守的に扱う。</p>
+<pre><code class="language-ts">function complete(expected: string[], done: string[]): boolean { /* TODO */ return false; }
+</code></pre>
+<pre><code class="language-ts">complete([&quot;a&quot;,&quot;b&quot;],[&quot;a&quot;,&quot;a&quot;]) === false;
+</code></pre>
+<details><summary>解答</summary><pre><code class="language-ts">function complete(expected: string[], done: string[]): boolean {
+  const e = new Set(expected), d = new Set(done);
+  return e.size === expected.length &amp;&amp; d.size === done.length &amp;&amp; e.size === d.size &amp;&amp; [...e].every(id =&gt; d.has(id));
+}
+</code></pre>
+<p>全添付の信頼できる処理結果と最新状態の確認が必要。当日は未検証。</p>
+</details><h2>05. 参照確認結果の集計</h2>
+<p>例を満たす関数を完成させ、不正・不明な入力は保守的に扱う。</p>
+<pre><code class="language-ts">function summarize(values: (boolean|null)[]) { /* TODO */ }
+</code></pre>
+<pre><code class="language-ts">summarize([false,false,false,false]); // {shared:0,unreferenced:4,errors:0}
+</code></pre>
+<details><summary>解答</summary><pre><code class="language-ts">function summarize(values: (boolean|null)[]) {
+  return { shared: values.filter(v=&gt;v===true).length, unreferenced: values.filter(v=&gt;v===false).length, errors: values.filter(v=&gt;v===null).length };
+}
+</code></pre>
+<p>いいえ。参照確認、物理削除、結果報告は別の操作である。</p>
+</details></article><article data-lang="ja" data-tab="3" hidden><h1>Shiori完全削除の開発記録 — Essay</h1>
+<p>ゴミ箱内の投稿を安全に完全削除し、他の投稿が共有するローカル添付ファイルは保護する。</p>
+<p>ブラウザのログインセッションからSupabase Access Tokenを取得し、PowerShellのINVALID_TOKENエラーを解決した。</p>
+<p>ジョブ状態はWAITING_ATTACHMENTS。ローカル添付ファイル4件（Markdown 3件、PNG 1件）の参照確認APIがすべて成功し、結果はreferenced: false。処理済み0件、エラーなし。</p>
+<p>共有ファイルでのreferenced: true確認、RLSとゴミ箱内投稿の可視性、TOCTOU競合状態、ブラウザでのファイル処理、結果報告、最終削除、復旧と統合テスト。</p>
+<p>実際のファイル削除や投稿の最終削除は実施していない。</p>
+<h2>Reference IDs</h2>
+<ul>
+<li>Post ID: <code>0ef6ee09-9309-4ce8-bb8f-153141d5159b</code></li>
+<li>Job ID: <code>c6632a29-af2a-45c9-a55c-78744ab1a2ce</code></li>
+</ul>
+<h2>検証時点</h2>
+<p>認証 → ジョブ取得 → 参照確認 → 削除前に停止。</p>
+<table>
+<thead>
+<tr>
+  <th>確認</th>
+  <th>結果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>INVALID_TOKEN</td>
+  <td>解決</td>
+</tr>
+<tr>
+  <td>Job</td>
+  <td><code>WAITING_ATTACHMENTS</code></td>
+</tr>
+<tr>
+  <td>Markdown / PNG</td>
+  <td>3 / 1</td>
+</tr>
+<tr>
+  <td>Reference checks</td>
+  <td>4 / 4 (<code>false</code>)</td>
+</tr>
+<tr>
+  <td>Completed</td>
+  <td>0 / 4</td>
+</tr>
+<tr>
+  <td>Actual deletion</td>
+  <td>未実行</td>
+</tr>
+</tbody>
+</table>
+<h2>技術学習メモ</h2>
+<p>以下の学習補足は提案であり、当日の実装や実行済みテストではない。</p>
+<ul>
+<li><strong>false は何を意味するか？</strong> その検査で参照が見つからなかっただけで、安全な削除を保証しない。</li>
+<li><strong>true の検証が必要な理由は？</strong> 共有テストデータで参照ありの分岐がファイルを保護することを確認する。</li>
+<li><strong>RLS とは？</strong> 行レベルセキュリティ。参照行が見えなければ偽陰性が起こり得る。</li>
+<li><strong>ゴミ箱内の投稿も調べる理由は？</strong> 復元される可能性があり、添付ファイルが必要だから。</li>
+<li><strong>TOCTOU とは？</strong> 確認と削除の間に新しい参照が生じる競合。予約やロックの協調設計が必要。</li>
+<li><strong>ユーザーの Access Token を使う理由は？</strong> 認証済みユーザーを表す。トークンを公開せず、サービスロールの秘密鍵で代用しない。</li>
+<li><strong>HTTP 成功はファイル削除の証明か？</strong> いいえ。参照確認、物理削除、結果報告は別の操作である。</li>
+<li><strong>ブラウザーの権限が拒否されたら？</strong> 未完了のままエラーを通知し、削除成功を報告しない。</li>
+<li><strong>再試行を冪等にする理由は？</strong> 再送で完了記録を重複させたり別のファイルを壊したりしないため。</li>
+<li><strong>最終削除を許可する条件は？</strong> 全添付の信頼できる処理結果と最新状態の確認が必要。当日は未検証。</li>
+</ul>
+<h2>次回</h2>
+<p>削除せず共有テストデータを検証し、可視性と競合対策を確認してから、ブラウザー操作・報告・最終削除・復旧を検証する。</p>
+</article><article data-lang="ko" data-tab="0" hidden><h1>Shiori 영구 삭제 개발 기록 — List</h1>
+<h2>개발 목표</h2>
+<ul>
+<li>휴지통 게시글을 안전하게 영구 삭제하고 다른 게시글이 공유하는 로컬 첨부파일은 보존한다.</li>
+</ul>
+<h2>인증 및 조회</h2>
+<ul>
+<li>Supabase Access Token을 브라우저 로그인 세션에서 가져와 PowerShell의 INVALID_TOKEN 오류를 해결했다.</li>
+</ul>
+<h2>검증 결과</h2>
+<ul>
+<li>삭제 작업 상태 WAITING_ATTACHMENTS, 로컬 첨부파일 4개(마크다운 3개, PNG 1개), 참조 확인 API 4회 성공, 모두 referenced: false, 완료 0개, 오류 없음.</li>
+</ul>
+<h2>남은 과제</h2>
+<ul>
+<li>공유 파일에 대한 referenced: true 검증, RLS 및 휴지통 게시글 조회 확인, TOCTOU 경쟁 상태 검토, 브라우저 파일 삭제·결과 보고·최종 삭제·오류 복구·통합 테스트.</li>
+</ul>
+<h2>IDs</h2>
+<ul>
+<li>Post ID: <code>0ef6ee09-9309-4ce8-bb8f-153141d5159b</code></li>
+<li>Job ID: <code>c6632a29-af2a-45c9-a55c-78744ab1a2ce</code></li>
+</ul>
+<p><strong>Note:</strong> 실제 파일이나 게시글은 삭제하지 않았다.</p>
+<h2>검증 흐름</h2>
+<p>인증 → 작업 조회 → 참조 검사 → 삭제 전 중단.</p>
+<table>
+<thead>
+<tr>
+  <th>확인</th>
+  <th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>INVALID_TOKEN</td>
+  <td>해결</td>
+</tr>
+<tr>
+  <td>Job</td>
+  <td><code>WAITING_ATTACHMENTS</code></td>
+</tr>
+<tr>
+  <td>Markdown / PNG</td>
+  <td>3 / 1</td>
+</tr>
+<tr>
+  <td>Reference checks</td>
+  <td>4 / 4 (<code>false</code>)</td>
+</tr>
+<tr>
+  <td>Completed</td>
+  <td>0 / 4</td>
+</tr>
+<tr>
+  <td>Actual deletion</td>
+  <td>미실행</td>
+</tr>
+</tbody>
+</table>
+<h2>기술 학습 메모</h2>
+<p>아래 학습 보충은 제안이며 당시 구현이나 실행한 테스트가 아니다.</p>
+<ul>
+<li><strong>false의 의미는?</strong> 해당 검사에서 참조를 찾지 못했다는 뜻이지 삭제 안전성을 보장하지 않는다.</li>
+<li><strong>true 검증이 필요한 이유는?</strong> 공유 테스트 데이터로 참조 있음 분기가 파일을 보존하는지 확인해야 한다.</li>
+<li><strong>RLS란?</strong> 행 수준 보안이다. 참조 행이 보이지 않으면 거짓 음성이 발생할 수 있다.</li>
+<li><strong>휴지통 글도 검사하는 이유는?</strong> 복구될 수 있으며 첨부파일이 여전히 필요하기 때문이다.</li>
+<li><strong>TOCTOU란?</strong> 검사와 삭제 사이에 새 참조가 생기는 경쟁 상태다. 예약이나 잠금의 협조 설계가 필요하다.</li>
+<li><strong>사용자 Access Token을 쓰는 이유는?</strong> 인증된 사용자를 나타낸다. 토큰을 공개하거나 서비스 역할 비밀키로 대체하지 않는다.</li>
+<li><strong>HTTP 성공은 파일 삭제의 증거인가?</strong> 아니다. 참조 확인, 물리 삭제, 결과 보고는 별개다.</li>
+<li><strong>브라우저 권한이 거부되면?</strong> 미완료 상태를 유지하고 오류를 알린다. 삭제 성공으로 보고하지 않는다.</li>
+<li><strong>재시도를 멱등하게 만드는 이유는?</strong> 반복 요청으로 완료 기록이 중복되거나 다른 파일이 손상되지 않도록 하기 위해서다.</li>
+<li><strong>최종 삭제 허용 조건은?</strong> 모든 첨부의 신뢰할 수 있는 처리 결과와 최신 상태 확인이 필요하다. 당시에는 미검증이다.</li>
+</ul>
+</article><article data-lang="ko" data-tab="1" hidden><h1>Shiori 영구 삭제 개발 기록 — Q&amp;A</h1>
+<h3>Q1. 개발 목표?</h3>
+<details><summary>정답</summary><p>휴지통 게시글을 안전하게 영구 삭제하고 다른 게시글이 공유하는 로컬 첨부파일은 보존한다.</p>
+</details><h3>Q2. 인증 및 조회?</h3>
+<details><summary>정답</summary><p>Supabase Access Token을 브라우저 로그인 세션에서 가져와 PowerShell의 INVALID_TOKEN 오류를 해결했다.</p>
+</details><h3>Q3. 검증 결과?</h3>
+<details><summary>정답</summary><p>삭제 작업 상태 WAITING_ATTACHMENTS, 로컬 첨부파일 4개(마크다운 3개, PNG 1개), 참조 확인 API 4회 성공, 모두 referenced: false, 완료 0개, 오류 없음.</p>
+</details><h3>Q4. 남은 과제?</h3>
+<details><summary>정답</summary><p>공유 파일에 대한 referenced: true 검증, RLS 및 휴지통 게시글 조회 확인, TOCTOU 경쟁 상태 검토, 브라우저 파일 삭제·결과 보고·최종 삭제·오류 복구·통합 테스트.</p>
+</details><h3>Q5. 삭제가 완료됐는가?</h3>
+<details><summary>정답</summary><p>실제 파일이나 게시글은 삭제하지 않았다.</p>
+</details><h2>IDs</h2>
+<ul>
+<li>Post ID: <code>0ef6ee09-9309-4ce8-bb8f-153141d5159b</code></li>
+<li>Job ID: <code>c6632a29-af2a-45c9-a55c-78744ab1a2ce</code></li>
+</ul>
+<h2>추가 학습 문제</h2>
+<p>아래 학습 보충은 제안이며 당시 구현이나 실행한 테스트가 아니다.</p>
+<h3>Q06. false의 의미는?</h3>
+<details><summary>정답 및 해설</summary><p>해당 검사에서 참조를 찾지 못했다는 뜻이지 삭제 안전성을 보장하지 않는다.</p>
+</details><h3>Q07. true 검증이 필요한 이유는?</h3>
+<details><summary>정답 및 해설</summary><p>공유 테스트 데이터로 참조 있음 분기가 파일을 보존하는지 확인해야 한다.</p>
+</details><h3>Q08. RLS란?</h3>
+<details><summary>정답 및 해설</summary><p>행 수준 보안이다. 참조 행이 보이지 않으면 거짓 음성이 발생할 수 있다.</p>
+</details><h3>Q09. 휴지통 글도 검사하는 이유는?</h3>
+<details><summary>정답 및 해설</summary><p>복구될 수 있으며 첨부파일이 여전히 필요하기 때문이다.</p>
+</details><h3>Q10. TOCTOU란?</h3>
+<details><summary>정답 및 해설</summary><p>검사와 삭제 사이에 새 참조가 생기는 경쟁 상태다. 예약이나 잠금의 협조 설계가 필요하다.</p>
+</details><h3>Q11. 사용자 Access Token을 쓰는 이유는?</h3>
+<details><summary>정답 및 해설</summary><p>인증된 사용자를 나타낸다. 토큰을 공개하거나 서비스 역할 비밀키로 대체하지 않는다.</p>
+</details><h3>Q12. HTTP 성공은 파일 삭제의 증거인가?</h3>
+<details><summary>정답 및 해설</summary><p>아니다. 참조 확인, 물리 삭제, 결과 보고는 별개다.</p>
+</details><h3>Q13. 브라우저 권한이 거부되면?</h3>
+<details><summary>정답 및 해설</summary><p>미완료 상태를 유지하고 오류를 알린다. 삭제 성공으로 보고하지 않는다.</p>
+</details><h3>Q14. 재시도를 멱등하게 만드는 이유는?</h3>
+<details><summary>정답 및 해설</summary><p>반복 요청으로 완료 기록이 중복되거나 다른 파일이 손상되지 않도록 하기 위해서다.</p>
+</details><h3>Q15. 최종 삭제 허용 조건은?</h3>
+<details><summary>정답 및 해설</summary><p>모든 첨부의 신뢰할 수 있는 처리 결과와 최신 상태 확인이 필요하다. 당시에는 미검증이다.</p>
+</details></article><article data-lang="ko" data-tab="2" hidden><h1>영구 삭제: 첨부파일 참조 검사 검증 — 코딩테스트</h1>
+<p>아래 학습 보충은 제안이며 당시 구현이나 실행한 테스트가 아니다.</p>
+<p>모의 데이터만 사용한다. 실제 파일이나 API에 접근하지 않는다. false는 삭제 허가가 아니다.</p>
+<h2>01. 참조 응답 검증</h2>
+<p>예시를 만족하는 함수를 완성하고 잘못되거나 불명확한 입력은 보수적으로 처리한다.</p>
+<pre><code class="language-ts">function parseReference(value: unknown): boolean {
+  // TODO
+  throw new Error(&quot;TODO&quot;);
+}
+</code></pre>
+<pre><code class="language-ts">parseReference({referenced:false}) === false; // malformed input throws
+</code></pre>
+<details><summary>정답 및 해설</summary><pre><code class="language-ts">function parseReference(value: unknown): boolean {
+  if (typeof value !== &quot;object&quot; || value === null || !(&quot;referenced&quot; in value) || typeof value.referenced !== &quot;boolean&quot;) throw new Error(&quot;Invalid response&quot;);
+  return value.referenced;
+}
+</code></pre>
+<p>해당 검사에서 참조를 찾지 못했다는 뜻이지 삭제 안전성을 보장하지 않는다.</p>
+</details><h2>02. 삭제 없이 분류</h2>
+<p>예시를 만족하는 함수를 완성하고 잘못되거나 불명확한 입력은 보수적으로 처리한다.</p>
+<pre><code class="language-ts">function classify(ref: boolean | null) { /* TODO */ }
+</code></pre>
+<pre><code class="language-ts">classify(false) === &quot;REVIEW&quot;; classify(null) === &quot;BLOCK&quot;;
+</code></pre>
+<details><summary>정답 및 해설</summary><pre><code class="language-ts">function classify(ref: boolean | null) {
+  return ref === true ? &quot;PRESERVE&quot; : ref === false ? &quot;REVIEW&quot; : &quot;BLOCK&quot;;
+}
+</code></pre>
+<p>해당 검사에서 참조를 찾지 못했다는 뜻이지 삭제 안전성을 보장하지 않는다.</p>
+</details><h2>03. 테스트 데이터 공유 경로 검색</h2>
+<p>예시를 만족하는 함수를 완성하고 잘못되거나 불명확한 입력은 보수적으로 처리한다.</p>
+<pre><code class="language-ts">type Post = { id: string; paths: string[] };
+function shared(posts: Post[], target: string, path: string): boolean { /* TODO */ return false; }
+</code></pre>
+<pre><code class="language-ts">shared([{id:&quot;a&quot;,paths:[&quot;x&quot;]},{id:&quot;b&quot;,paths:[&quot;x&quot;]}],&quot;a&quot;,&quot;x&quot;) === true;
+</code></pre>
+<details><summary>정답 및 해설</summary><pre><code class="language-ts">type Post = { id: string; paths: string[] };
+function shared(posts: Post[], target: string, path: string): boolean {
+  return posts.some(p =&gt; p.id !== target &amp;&amp; p.paths.includes(path));
+}
+</code></pre>
+<p>공유 테스트 데이터로 참조 있음 분기가 파일을 보존하는지 확인해야 한다.</p>
+</details><h2>04. 완료 ID 대조</h2>
+<p>예시를 만족하는 함수를 완성하고 잘못되거나 불명확한 입력은 보수적으로 처리한다.</p>
+<pre><code class="language-ts">function complete(expected: string[], done: string[]): boolean { /* TODO */ return false; }
+</code></pre>
+<pre><code class="language-ts">complete([&quot;a&quot;,&quot;b&quot;],[&quot;a&quot;,&quot;a&quot;]) === false;
+</code></pre>
+<details><summary>정답 및 해설</summary><pre><code class="language-ts">function complete(expected: string[], done: string[]): boolean {
+  const e = new Set(expected), d = new Set(done);
+  return e.size === expected.length &amp;&amp; d.size === done.length &amp;&amp; e.size === d.size &amp;&amp; [...e].every(id =&gt; d.has(id));
+}
+</code></pre>
+<p>모든 첨부의 신뢰할 수 있는 처리 결과와 최신 상태 확인이 필요하다. 당시에는 미검증이다.</p>
+</details><h2>05. 참조 검사 결과 집계</h2>
+<p>예시를 만족하는 함수를 완성하고 잘못되거나 불명확한 입력은 보수적으로 처리한다.</p>
+<pre><code class="language-ts">function summarize(values: (boolean|null)[]) { /* TODO */ }
+</code></pre>
+<pre><code class="language-ts">summarize([false,false,false,false]); // {shared:0,unreferenced:4,errors:0}
+</code></pre>
+<details><summary>정답 및 해설</summary><pre><code class="language-ts">function summarize(values: (boolean|null)[]) {
+  return { shared: values.filter(v=&gt;v===true).length, unreferenced: values.filter(v=&gt;v===false).length, errors: values.filter(v=&gt;v===null).length };
+}
+</code></pre>
+<p>아니다. 참조 확인, 물리 삭제, 결과 보고는 별개다.</p>
+</details></article><article data-lang="ko" data-tab="3" hidden><h1>Shiori 영구 삭제 개발 기록 — Essay</h1>
+<p>휴지통 게시글을 안전하게 영구 삭제하고 다른 게시글이 공유하는 로컬 첨부파일은 보존한다.</p>
+<p>Supabase Access Token을 브라우저 로그인 세션에서 가져와 PowerShell의 INVALID_TOKEN 오류를 해결했다.</p>
+<p>삭제 작업 상태 WAITING_ATTACHMENTS, 로컬 첨부파일 4개(마크다운 3개, PNG 1개), 참조 확인 API 4회 성공, 모두 referenced: false, 완료 0개, 오류 없음.</p>
+<p>공유 파일에 대한 referenced: true 검증, RLS 및 휴지통 게시글 조회 확인, TOCTOU 경쟁 상태 검토, 브라우저 파일 삭제·결과 보고·최종 삭제·오류 복구·통합 테스트.</p>
+<p>실제 파일이나 게시글은 삭제하지 않았다.</p>
+<h2>Reference IDs</h2>
+<ul>
+<li>Post ID: <code>0ef6ee09-9309-4ce8-bb8f-153141d5159b</code></li>
+<li>Job ID: <code>c6632a29-af2a-45c9-a55c-78744ab1a2ce</code></li>
+</ul>
+<h2>검증 기준점</h2>
+<p>인증 → 작업 조회 → 참조 검사 → 삭제 전 중단.</p>
+<table>
+<thead>
+<tr>
+  <th>확인</th>
+  <th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>INVALID_TOKEN</td>
+  <td>해결</td>
+</tr>
+<tr>
+  <td>Job</td>
+  <td><code>WAITING_ATTACHMENTS</code></td>
+</tr>
+<tr>
+  <td>Markdown / PNG</td>
+  <td>3 / 1</td>
+</tr>
+<tr>
+  <td>Reference checks</td>
+  <td>4 / 4 (<code>false</code>)</td>
+</tr>
+<tr>
+  <td>Completed</td>
+  <td>0 / 4</td>
+</tr>
+<tr>
+  <td>Actual deletion</td>
+  <td>미실행</td>
+</tr>
+</tbody>
+</table>
+<h2>기술 학습 메모</h2>
+<p>아래 학습 보충은 제안이며 당시 구현이나 실행한 테스트가 아니다.</p>
+<ul>
+<li><strong>false의 의미는?</strong> 해당 검사에서 참조를 찾지 못했다는 뜻이지 삭제 안전성을 보장하지 않는다.</li>
+<li><strong>true 검증이 필요한 이유는?</strong> 공유 테스트 데이터로 참조 있음 분기가 파일을 보존하는지 확인해야 한다.</li>
+<li><strong>RLS란?</strong> 행 수준 보안이다. 참조 행이 보이지 않으면 거짓 음성이 발생할 수 있다.</li>
+<li><strong>휴지통 글도 검사하는 이유는?</strong> 복구될 수 있으며 첨부파일이 여전히 필요하기 때문이다.</li>
+<li><strong>TOCTOU란?</strong> 검사와 삭제 사이에 새 참조가 생기는 경쟁 상태다. 예약이나 잠금의 협조 설계가 필요하다.</li>
+<li><strong>사용자 Access Token을 쓰는 이유는?</strong> 인증된 사용자를 나타낸다. 토큰을 공개하거나 서비스 역할 비밀키로 대체하지 않는다.</li>
+<li><strong>HTTP 성공은 파일 삭제의 증거인가?</strong> 아니다. 참조 확인, 물리 삭제, 결과 보고는 별개다.</li>
+<li><strong>브라우저 권한이 거부되면?</strong> 미완료 상태를 유지하고 오류를 알린다. 삭제 성공으로 보고하지 않는다.</li>
+<li><strong>재시도를 멱등하게 만드는 이유는?</strong> 반복 요청으로 완료 기록이 중복되거나 다른 파일이 손상되지 않도록 하기 위해서다.</li>
+<li><strong>최종 삭제 허용 조건은?</strong> 모든 첨부의 신뢰할 수 있는 처리 결과와 최신 상태 확인이 필요하다. 당시에는 미검증이다.</li>
+</ul>
+<h2>다음 작업</h2>
+<p>삭제 없이 공유 테스트 데이터를 검증하고 가시성과 경쟁 상태 대응을 점검한 뒤 브라우저 처리, 보고, 최종 삭제, 복구를 검증한다.</p>
+</article></main><script>let lang='ko',tab=0;const labels={ko:['총정리','문제답변','코딩테스트','개발일지'],ja:['総まとめ','質問と回答','コーディングテスト','開発日誌'],en:['Summary','Q&A','Coding tests','Journal']};function render(){document.documentElement.lang=lang;document.querySelectorAll('[data-l]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.l===lang));document.querySelector('#tabs').replaceChildren(...labels[lang].map((s,i)=>{const b=document.createElement('button');b.textContent=s;b.setAttribute('aria-pressed',i===tab);b.onclick=()=>{tab=i;render()};return b}));document.querySelectorAll('article').forEach(a=>a.hidden=!(a.dataset.lang===lang&&Number(a.dataset.tab)===tab))}document.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{lang=b.dataset.l;render()});render();</script></html>

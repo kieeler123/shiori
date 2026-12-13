@@ -867,8 +867,6 @@ export async function reportLogAttachmentResultRepository(args: {
   }
 
   return job as LogDeletionJob;
-
-  return data as LogDeletionJob;
 }
 
 export async function finalizeLogDeletionRepository(args: {
